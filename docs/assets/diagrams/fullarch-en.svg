@@ -111,7 +111,8 @@
   <rect x="388" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
   <text x="402" y="535" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
   <text x="470" y="538" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Bedrock</text>
-  <text x="470" y="554" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">Sonnet5 / Opus4.8 / Haiku4.5</text>
+  <text x="470" y="551" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">GPT-6 Luna / GPT-6.1 Terra</text>
+  <text x="470" y="562" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">Claude Sonnet/Opus/Haiku 5.5</text>
   <rect x="584" y="520" width="160" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="584" y="520" width="160" height="48" rx="6" fill="rgba(236,114,17,0.05)" stroke="#EC7211" stroke-width="1"/>
   <rect x="592" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#EC7211" stroke-width="0.8" opacity="0.6"/>
