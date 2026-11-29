@@ -325,7 +325,7 @@ def lambda_handler(event, context):
 
 ### 규칙
 
-- 모든 Lambda는 **읽기 전용** (도달성 경로 생성 등 일부 예외)
+- 배포되는 모든 MCP Lambda는 **읽기 전용** (도달성 도구는 SG·NACL·라우트 테이블을 정적으로 평가하며 Reachability Analyzer 경로를 만들지 않음)
 - VPC Lambda(Istio, Steampipe)는 `psycopg2` 대신 `pg8000` 사용
 - 도구 스키마 형식: `{name, description, inputSchema: {type, properties, required}}`
 

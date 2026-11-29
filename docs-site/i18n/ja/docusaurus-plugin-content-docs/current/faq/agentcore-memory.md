@@ -325,7 +325,7 @@ def lambda_handler(event, context):
 
 ### ルール
 
-- すべての Lambda は**読み取り専用**（到達性経路の作成など一部例外あり）
+- デプロイされるすべての MCP Lambda は**読み取り専用**（到達性ツールは SG・NACL・ルートテーブルを静的に評価し、Reachability Analyzer のパスは作成しません）
 - VPC Lambda（Istio、Steampipe）は `psycopg2` の代わりに `pg8000` を使用
 - ツールスキーマ形式：`{name, description, inputSchema: {type, properties, required}}`
 

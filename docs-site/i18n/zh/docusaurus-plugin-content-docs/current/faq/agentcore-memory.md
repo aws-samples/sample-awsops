@@ -325,7 +325,7 @@ def lambda_handler(event, context):
 
 ### 规则
 
-- 所有 Lambda 都是**只读**的（可达性路径创建等少数例外）
+- 部署的所有 MCP Lambda 都是**只读**的（可达性工具静态评估 SG、NACL 与路由表，不创建 Reachability Analyzer 路径）
 - VPC Lambda（Istio、Steampipe）使用 `pg8000` 代替 `psycopg2`
 - 工具 schema 格式：`{name, description, inputSchema: {type, properties, required}}`
 
