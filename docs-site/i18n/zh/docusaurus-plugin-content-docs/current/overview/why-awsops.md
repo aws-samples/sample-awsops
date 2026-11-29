@@ -134,9 +134,9 @@ EC2·Lambda·ECS/ECR·EKS（Pod/Node/Deployment/Service/Explorer）·VPC·CloudF
 | 优势 | 内容 |
 |------|------|
 | **AI 工具架构** | 9 个分区 AgentCore Gateway · **约 160 个 MCP 工具** · 30 个 Lambda |
-| **多路由合成** | 分类器将问题分类到 11 个路由中的 1~3 个，**并行调用后综合** |
+| **多路由合成** | 分类器将问题分类到 1~3 个分区，**并行调用后综合** |
 | **告警流水线** | Webhook（CloudWatch SNS/Alertmanager/Grafana）→ 关联分析 → AI 自动诊断 → Slack |
-| **事件预扩容** | 分析历史指标 → Bedrock 生成多阶段预热计划·脚本（审核后执行） |
+| **事件预扩容** | （v1 功能 — 当前 v2 Web 应用中无此界面）分析历史指标 → Bedrock 生成多阶段预热计划·脚本（审核后执行） |
 | **CIS 合规** | 使用 Powerpipe 进行 CIS v1.5~v4.0、**431 个控制项**基准测试 |
 | **安全设计** | 外部调用 SSRF allowlist、管理员门控（adminEmails）、默认只读（变更仅以脚本形式导出；例外为两项经所有者批准、默认关闭的操作——自身 Web 服务重启与连接器目标注册） |
 

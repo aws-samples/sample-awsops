@@ -135,9 +135,9 @@ No need to memorize a different query language per tool — **one line of natura
 | Strength | Detail |
 |----------|--------|
 | **AI tool architecture** | 9 section AgentCore gateways · **~160 MCP tools** · 30 Lambdas |
-| **Multi-route synthesis** | the classifier routes a question to 1–3 of 11 routes and **calls them in parallel, then synthesizes** |
+| **Multi-route synthesis** | the classifier routes a question to 1–3 sections and **calls them in parallel, then synthesizes** |
 | **Alert pipeline** | webhook (CloudWatch SNS/Alertmanager/Grafana) → correlation → automatic AI diagnosis → Slack |
-| **Event pre-scaling** | historical-metric analysis → Bedrock generates multi-phase warm-up plans/scripts (review-then-run) |
+| **Event pre-scaling** | (v1 feature — no screen in the current v2 web app) historical-metric analysis → Bedrock generates multi-phase warm-up plans/scripts (review-then-run) |
 | **CIS compliance** | Powerpipe benchmarks CIS v1.5–v4.0, **431 controls** |
 | **Security design** | SSRF allowlist on outbound calls, admin gate (adminEmails), read-only by default (changes are exported as scripts only; two owner-approved, default-off exceptions — its own web-service restart and connector target registration) |
 
