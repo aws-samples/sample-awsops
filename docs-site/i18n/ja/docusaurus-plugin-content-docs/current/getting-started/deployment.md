@@ -8,6 +8,12 @@ import DeploymentPipeline from '@site/src/components/diagrams/DeploymentPipeline
 
 # デプロイガイド
 
+:::caution レガシーページ（v1 基準）
+このページは v1 のデプロイ手順（CDK・EC2・`scripts/06*` シェルスクリプト）を基準に書かれており、表中の Gateway・Lambda・ツール数も v1 の値です。
+現行 v2 は Terraform（`terraform/foundation/`）でデプロイします — [リポジトリ README の Installation](https://github.com/aws-samples/sample-awsops#installation)と
+[AgentCore 概要](../overview/agentcore.md)を参照してください。
+:::
+
 AWSops を新しい AWS アカウントにデプロイするための全プロセスを説明します。
 
 <DeploymentPipeline />

@@ -8,6 +8,11 @@ import Screenshot from '@site/src/components/Screenshot';
 
 # Event Pre-Scaling
 
+:::caution Legacy page (v1-era)
+This page was written for the v1 event pre-scaling screen (`data/config.json`, `data/event-scaling/` storage).
+The current v2 web app has no `/event-scaling` screen.
+:::
+
 The `/event-scaling` page generates **AI-driven warm-up plans** for upcoming traffic events (Black Friday, ticket drops, live streams, etc.). It **plans and exports scripts only**; operators run the scripts manually after review.
 
 <Screenshot src="/screenshots/overview/event-scaling.png" alt="Event Pre-Scaling page" />
@@ -16,7 +21,7 @@ The `/event-scaling` page generates **AI-driven warm-up plans** for upcoming tra
 
 | Item | Value |
 |------|-------|
-| **Model** | Bedrock Claude Sonnet 4.6 (`global.anthropic.claude-sonnet-4-6-v1`) |
+| **Model** | Amazon Bedrock Claude model (v1 implementation) |
 | **Access** | admin-only — `data/config.json` `adminEmails` |
 | **State machine** | planned → analyzing → plan-ready → approved / cancelled |
 | **Execution** | **None** — scripts exported as bash; humans run them |
@@ -58,7 +63,7 @@ Generated scripts are for **human review**. AWSops does not perform infrastructu
 
 1. CloudWatch metric retrieval around the reference event's ±60-minute window → `MetricsSnapshot`
 2. Steampipe snapshot of current resources
-3. Both datasets are sent to Bedrock Sonnet 4.6 to generate a multi-phase plan
+3. Both datasets are sent to a Bedrock Claude model to generate a multi-phase plan
 4. The `PLAN_JSON: { ... }` marker at the end of the response is parsed into a structured `ScalingPlan`
 
 Typical duration: 30–90 seconds.

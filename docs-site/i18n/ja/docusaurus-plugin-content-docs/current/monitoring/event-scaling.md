@@ -8,6 +8,11 @@ import Screenshot from '@site/src/components/Screenshot';
 
 # イベント事前スケーリング (Event Pre-Scaling)
 
+:::caution レガシーページ（v1 基準）
+このページは v1 時代のイベント事前スケーリング画面（`data/config.json`・`data/event-scaling/` 保存パス）を基準に書かれています。
+現行 v2 の Web アプリには `/event-scaling` 画面はありません。
+:::
+
 `/event-scaling` ページは、今後のトラフィックイベント（ブラックフライデー、チケット販売開始、ライブ配信など）に備えた **AI ベースの事前ウォームアップ計画**を生成します。この機能は**計画生成 + スクリプトのエクスポートまでのみ**を実行し、**実行はオペレーターが手動レビュー後に直接実行**します。
 
 <Screenshot src="/screenshots/overview/event-scaling.png" alt="イベント事前スケーリングページ" />
@@ -16,7 +21,7 @@ import Screenshot from '@site/src/components/Screenshot';
 
 | 項目 | 値 |
 |------|---|
-| **モデル** | Bedrock Claude Sonnet 4.6 (`global.anthropic.claude-sonnet-4-6-v1`) |
+| **モデル** | Amazon Bedrock Claude モデル（v1 実装基準） |
 | **権限** | admin 専用 — `data/config.json` の `adminEmails` |
 | **ステートマシン** | planned → analyzing → plan-ready → approved / cancelled |
 | **実行** | **なし** — bash スクリプトとして export し、人が直接実行 |
@@ -58,7 +63,7 @@ import Screenshot from '@site/src/components/Screenshot';
 
 1. Reference Event 時点の ±60 分ウィンドウ（デフォルト）で CloudWatch メトリクスを収集 → `MetricsSnapshot`
 2. Steampipe で現在のリソース状態スナップショットを取得
-3. 2 つのデータセットを Bedrock Sonnet 4.6 に送信 → 多段階ウォームアッププランを生成
+3. 2 つのデータセットを Bedrock Claude モデルに送信 → 多段階ウォームアッププランを生成
 4. レスポンス末尾の `PLAN_JSON: { ... }` マーカーをパースして構造化された `ScalingPlan` を抽出
 
 所要時間: 通常 30〜90 秒。

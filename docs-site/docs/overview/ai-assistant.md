@@ -9,6 +9,11 @@ import AIStreamingFlow from '@site/src/components/diagrams/AIStreamingFlow';
 
 # AI 어시스턴트
 
+:::note 일부 내용은 v1 기준입니다
+이 페이지의 일부 서술(11단계 라우팅 표와 라우트별 도구 수, 아키텍처 다이어그램의 게이트웨이·도구·Lambda 수 등)은 v1 기준이며 단계적으로 갱신 중입니다.
+현행 v2 구성(9개 섹션 게이트웨이, 약 160개 도구, 30개 Lambda)은 [AgentCore 개요](./agentcore.md)와 [FAQ · AI 어시스턴트](../faq/ai-assistant.md)를 기준으로 참조하세요.
+:::
+
 AI 어시스턴트는 Amazon Bedrock AgentCore를 기반으로 자연어로 AWS 인프라를 분석하고 관리할 수 있는 기능입니다.
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI 어시스턴트" />

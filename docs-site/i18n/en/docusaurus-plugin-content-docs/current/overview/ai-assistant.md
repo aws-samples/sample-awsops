@@ -9,6 +9,11 @@ import AIStreamingFlow from '@site/src/components/diagrams/AIStreamingFlow';
 
 # AI Assistant
 
+:::note Parts of this page are v1-era
+Some descriptions here (the 11-route table and its per-route tool counts, and the gateway, tool and Lambda counts in the architecture diagram) date from v1 and are being updated incrementally.
+For the current v2 layout (9 section gateways, ~160 tools, 30 Lambdas), refer to the [AgentCore overview](./agentcore.md) and [FAQ · AI Assistant](../faq/ai-assistant.md).
+:::
+
 The AI Assistant is powered by Amazon Bedrock AgentCore, enabling you to analyze and manage AWS infrastructure using natural language.
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI Assistant" />
