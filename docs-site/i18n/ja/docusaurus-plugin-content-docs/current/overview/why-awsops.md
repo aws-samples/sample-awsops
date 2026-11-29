@@ -35,7 +35,7 @@ v1 時点のもので、段階的に更新中です。現行 v2 アーキテク�
 | AI | **Amazon Bedrock AgentCore**（Runtime/Gateway/Code Interpreter/Memory）+ Bedrock モデル |
 | IaC | AWS CDK |
 
-- データ・AI・認証・エッジがすべて AWS の中で完結するため、**データガバナンス・コンプライアンスがシンプル**です。
+- 既定のモデルプロバイダー（mixed・Bedrock 系）では、データ・AI・認証・エッジがすべて AWS の中で完結するため、**データガバナンス・コンプライアンスがシンプル**です。オプションの `anthropic_api` プロバイダーを有効にすると、モデルへのプロンプトは Anthropic API に送信されます。
 
 :::tip セッションポイント
 「このダッシュボード自体が AWS Well-Architected に作られている」— オープンソースなのでその実装を直接検証できます。

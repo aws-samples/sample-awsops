@@ -35,7 +35,7 @@ import Screenshot from '@site/src/components/Screenshot';
 | AI | **Amazon Bedrock AgentCore** (Runtime/Gateway/Code Interpreter/Memory) + Bedrock 모델 |
 | IaC | AWS CDK |
 
-- 데이터·AI·인증·엣지가 전부 AWS 안에서 끝나므로 **데이터 거버넌스·컴플라이언스가 단순**합니다.
+- 기본 모델 제공자(mixed·Bedrock 계열)에서는 데이터·AI·인증·엣지가 전부 AWS 안에서 끝나므로 **데이터 거버넌스·컴플라이언스가 단순**합니다. 선택형 `anthropic_api` 제공자를 켜면 모델 프롬프트가 Anthropic API로 전송됩니다.
 
 :::tip 세션 포인트
 "이 대시보드 자체가 AWS Well-Architected하게 만들어졌다" — 오픈소스라 그 구현을 직접 검증할 수 있습니다.

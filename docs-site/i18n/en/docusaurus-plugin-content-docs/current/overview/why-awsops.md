@@ -35,7 +35,7 @@ What used to require jumping across dozens of consoles is consolidated into **on
 | AI | **Amazon Bedrock AgentCore** (Runtime/Gateway/Code Interpreter/Memory) + Bedrock models |
 | IaC | AWS CDK |
 
-- Data, AI, auth, and edge all stay inside AWS, so **data governance and compliance stay simple**.
+- With the default model providers (mixed or Bedrock), data, AI, auth, and edge all stay inside AWS, so **data governance and compliance stay simple**. The optional `anthropic_api` provider sends model prompts to the Anthropic API.
 
 :::tip Session point
 "The dashboard itself is built the AWS Well-Architected way" — and because it is open source, that implementation is verifiable.

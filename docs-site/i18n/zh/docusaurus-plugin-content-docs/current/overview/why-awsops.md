@@ -34,7 +34,7 @@ import Screenshot from '@site/src/components/Screenshot';
 | AI | **Amazon Bedrock AgentCore**（Runtime/Gateway/Code Interpreter/Memory）+ Bedrock 模型 |
 | IaC | AWS CDK |
 
-- 数据·AI·认证·边缘全部在 AWS 内部完成，因此**数据治理·合规非常简单**。
+- 在默认模型提供方（mixed / Bedrock 系）下，数据·AI·认证·边缘全部在 AWS 内部完成，因此**数据治理·合规非常简单**。启用可选的 `anthropic_api` 提供方后，模型提示会发送到 Anthropic API。
 
 :::tip 会话要点
 "这个仪表板本身就是按 AWS Well-Architected 构建的" — 因为开源，其实现可以直接验证。
