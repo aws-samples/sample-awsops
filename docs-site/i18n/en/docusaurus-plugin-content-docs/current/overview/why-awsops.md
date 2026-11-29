@@ -134,7 +134,7 @@ No need to memorize a different query language per tool — **one line of natura
 
 | Strength | Detail |
 |----------|--------|
-| **AI tool architecture** | 8 role-based AgentCore gateways · **125 MCP tools** · 19 Lambda |
+| **AI tool architecture** | 9 section AgentCore gateways · **~160 MCP tools** · 30 Lambdas |
 | **Multi-route synthesis** | the classifier routes a question to 1–3 of 11 routes and **calls them in parallel, then synthesizes** |
 | **Alert pipeline** | webhook (CloudWatch SNS/Alertmanager/Grafana) → correlation → automatic AI diagnosis → Slack |
 | **Event pre-scaling** | historical-metric analysis → Bedrock generates multi-phase warm-up plans/scripts (review-then-run) |
