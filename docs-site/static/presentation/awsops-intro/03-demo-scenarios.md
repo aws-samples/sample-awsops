@@ -898,7 +898,7 @@ DOCX는 python-docx로, PDF는 chromium과 playwright로 렌더링합니다. 한
 
 - **`diagnosis_digest.py`** — `notified_at IS NULL` 리포트를 ~15분 배치로 묶어 SNS 1건 발송 (`workers_enabled && diagnosis_notify_enabled` 게이트로 이미 main 병합·라이브 배포됨; 내부 아키텍처 결정 기록이 진단 다이제스트에 승인한 범위는 스케줄 요약뿐인데, 현재 구현은 수동 실행분까지 묶어 그 승인 범위를 넘어섬 — 후속 정리 대상)
 - 완료 즉시 개별 발송(per-report) 방식 폐기 — 폭주 방지(하루 44건 → 1건)
-- **PII 스크러빙** — Bedrock 호출 전 ARN·계정ID·이메일·IP·액세스키를 결정론적으로 마스킹 (현재 라이브)
+- **PII 스크러빙** — 모델 호출 전 ARN·계정ID·이메일·IP·액세스키를 결정론적으로 마스킹 (현재 라이브)
 
 :::
 
@@ -907,7 +907,7 @@ DOCX는 python-docx로, PDF는 chromium과 playwright로 렌더링합니다. 한
 [요약]
 • 스케줄 진단은 `report_schedules` 테이블 + hourly `schedule_dispatcher`로 자동 실행
 • 알림은 개별 발송에서 ~15분 배치 다이제스트로 전환됨(폭주 방지, 이미 라이브)
-• Bedrock 호출 전 PII를 결정론적으로 스크러빙 — "왜 안전한가"의 핵심 근거
+• 모델 호출 전 PII를 결정론적으로 스크러빙 — "왜 안전한가"의 핵심 근거
 
 리포트는 수동 실행뿐 아니라 스케줄로도 돌 수 있습니다. `report_schedules` 테이블에 사용자별로 주간, 격주, 월간 주기를 등록하면, hourly로 도는 `schedule_dispatcher`가 `next_run_at`을 스캔해서 리포트 job을 큐에 넣습니다. v1 `report-scheduler.ts`의 패턴을 그대로 승계했습니다.
 
@@ -917,7 +917,7 @@ DOCX는 python-docx로, PDF는 chromium과 playwright로 렌더링합니다. 한
 
 {cue: emphasis}
 
-그리고 이 파이프라인 전체에서 중요한 보안 포인트가 하나 있습니다. Bedrock을 호출하기 전에 ARN, 계정 ID, 이메일, IP, 액세스 키 같은 정보를 결정론적으로 스크러빙합니다. 진단 데이터가 LLM에 들어가기 전에 이미 민감 정보가 지워진다는 뜻입니다.
+그리고 이 파이프라인 전체에서 중요한 보안 포인트가 하나 있습니다. 모델을 호출하기 전에 ARN, 계정 ID, 이메일, IP, 액세스 키 같은 정보를 결정론적으로 스크러빙합니다. 진단 데이터가 LLM에 들어가기 전에 이미 민감 정보가 지워진다는 뜻입니다.
 
 {cue: transition}
 이제 Datasources 화면을 보겠습니다.
