@@ -419,11 +419,11 @@ AI 어시스턴트, 비용/인벤토리/토폴로지 시나리오, 그리고 종
 {timing: 2min}
 AI 어시스턴트의 동작 흐름을 보겠습니다. 자연어 질문 하나가 답변으로 이어지는 과정입니다.
 
-사용자가 "EKS 비용 개선점 찾아줘"라고 질문합니다. 첫 단계는 하이브리드 라우팅입니다. regex fast-path가 먼저 매칭을 시도하고, 애매하면 Haiku 분류기가 판단합니다. 프롬프트 캐싱으로 약 59% 히트율을 내고, 이 질문은 cost 섹션 게이트웨이로 라우팅됩니다.
+사용자가 "EKS 비용 개선점 찾아줘"라고 질문합니다. 첫 단계는 하이브리드 라우팅입니다. regex fast-path가 먼저 매칭을 시도하고, 애매하면 Haiku 분류기가 판단합니다. Claude 경로에서는 프롬프트 캐싱으로 반복 컨텍스트 비용을 줄이고, 이 질문은 cost 섹션 게이트웨이로 라우팅됩니다.
 
 {cue: pause}
 
-선택된 AgentCore 섹션 에이전트가 MCP 도구로 라이브 read-only AWS 조회를 수행합니다. Cost Explorer, EKS 메트릭 등 필요한 도구만 호출합니다. 그리고 in-account Bedrock이 결과를 분석합니다.
+선택된 AgentCore 섹션 에이전트가 MCP 도구로 라이브 read-only AWS 조회를 수행합니다. Cost Explorer, EKS 메트릭 등 필요한 도구만 호출합니다. 그리고 기본 구성에서는 계정의 Amazon Bedrock 모델이 결과를 분석합니다.
 
 {cue: transition}
 같은 질문이 실제 화면에서 어떻게 보이는지 이어서 보겠습니다.
@@ -1225,7 +1225,7 @@ EKS 화면도 read-only지만 이제 완전한 메뉴 패밀리입니다. fleet 
 
 ### 핵심 차별점
 
-- **in-account Bedrock** (외부 AI SaaS API 없음)
+- **in-account Bedrock** (기본 구성 — 선택형 anthropic_api는 Anthropic API로 전송)
 - **private edge** (공개 ALB 없음, CloudFront VPC Origin)
 - OOM-safe 비동기 워커 티어
 
@@ -1258,7 +1258,7 @@ AWSops를 정리하면, read-only AWS 운영 대시보드에 AI 진단을 결합
 
 {cue: pause}
 
-차별점은 세 가지입니다. AI는 계정 안의 Bedrock으로 동작해 외부 AI SaaS API를 쓰지 않습니다. 엣지는 private edge라 공개 ALB가 없고 CloudFront VPC Origin으로만 들어옵니다. 무거운 작업은 OOM-safe 비동기 워커 티어가 처리합니다.
+차별점은 세 가지입니다. 기본 구성에서 AI는 계정의 Amazon Bedrock으로 동작하고, 선택형 anthropic_api 제공자를 켤 때만 프롬프트가 Anthropic API로 전송됩니다. 엣지는 private edge라 공개 ALB가 없고 CloudFront VPC Origin으로만 들어옵니다. 무거운 작업은 OOM-safe 비동기 워커 티어가 처리합니다.
 
 {cue: emphasis}
 

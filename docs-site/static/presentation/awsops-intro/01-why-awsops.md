@@ -218,7 +218,7 @@ AWSops는 이 4가지 문제를 동시에 해결합니다.
   <div style="display:grid;grid-template-rows:1fr 1fr;gap:.75rem;">
     <div style="background:var(--yellow-bg);border:1px solid var(--orange);border-radius:8px;padding:.75rem;text-align:center;">
       <div style="color:var(--orange);font-size:1.75rem;font-weight:bold;">9</div>
-      <div style="color:var(--text-muted);font-size:.8125rem;">Section Gateways (설계 160+ 도구 · 30 슬라이스 전부 LIVE)</div>
+      <div style="color:var(--text-muted);font-size:.8125rem;">Section Gateways (~160 도구 · 30 슬라이스 전부 LIVE)</div>
     </div>
     <div style="background:var(--accent-subtle);border:1px solid var(--accent);border-radius:8px;padding:.75rem;text-align:center;">
       <div style="color:var(--accent);font-size:1.75rem;font-weight:bold;">~160</div>
@@ -274,7 +274,7 @@ AWSops는 3개 레이어로 구성됩니다.
 {cue: pause}
 Data Layer는 Aurora Serverless v2가 중심입니다. PostgreSQL 17 기반으로 worker 작업, chat 스레드, 진단 리포트 같은 영속 상태를 안전하게 저장합니다. 인벤토리는 flag로 켜는 Steampipe sync가 41종 리소스 타입을 Aurora로 동기화해 화면에 보여주는 보조 역할입니다. 라이브 조회 엔진이 아니라 인벤토리 캐시라는 점이 핵심입니다.
 
-AI Engine은 Bedrock입니다. 채팅은 GPT-6 Luna, 쿼리 생성은 GPT-6.1 Terra(Sonnet 5.5 fallback), 진단은 Sonnet 5.5(Deep 선택 시 Opus 5.5), 라우팅은 Haiku 5.5로 작업에 맞게 나눠 쓰고, AgentCore는 9개 섹션 게이트웨이(8개 AWS 도메인 + external-obs)로 설계되어 160개 이상의 읽기 전용 도구를 갖췄고, 함대 배포가 완료되어 30개 슬라이스 전부, 9개 게이트웨이 전부 READY MCP 타깃을 보유하고 있습니다. 라우팅은 하이브리드 방식으로 빠르고 정확합니다.
+AI Engine은 Bedrock입니다. 채팅은 GPT-6 Luna, 쿼리 생성은 GPT-6.1 Terra(Sonnet 5.5 fallback), 진단은 Sonnet 5.5(Deep 선택 시 Opus 5.5), 라우팅은 Haiku 5.5로 작업에 맞게 나눠 쓰고, AgentCore는 9개 섹션 게이트웨이(8개 AWS 도메인 + external-obs)로 설계되어 약 160개의 읽기 전용 도구를 갖췄고, 함대 배포가 완료되어 30개 슬라이스 전부, 9개 게이트웨이 전부 READY MCP 타깃을 보유하고 있습니다. 라우팅은 하이브리드 방식으로 빠르고 정확합니다.
 
 Dashboard는 Next.js 14 thin-BFF입니다. Overview, AI Diagnosis, Assistant, Security, Compliance, Topology, Monitoring, Accounts, Integrations, Jobs, Customization까지 하나의 대시보드로 통합되어 있고, 화면에 보이는 스크린샷처럼 실제 라이브 v2 환경입니다. 무거운 작업은 비동기 워커 티어로 넘깁니다.
 
@@ -319,7 +319,7 @@ Dashboard는 Next.js 14 thin-BFF입니다. Overview, AI Diagnosis, Assistant, Se
 | **Infra** | Terraform MSA | 비공개 엣지 — CloudFront VPC Origin → 내부 ALB → Fargate |
 | **Compute** | ECS Fargate | web thin-BFF + OOM-safe 비동기 워커 티어 (arm64) |
 | **Data** | Aurora Serverless v2 | PostgreSQL 17 영속 상태 + 41종 인벤토리 sync |
-| **AI Tools** | 9 게이트웨이 설계 (160+ 도구) · 30개 슬라이스 전부 LIVE | AgentCore 섹션 에이전트 (모두 read-only; 9개 게이트웨이 전부 READY MCP 타깃) |
+| **AI Tools** | 9 게이트웨이 (~160 도구) · 30개 슬라이스 전부 LIVE | AgentCore 섹션 에이전트 (모두 read-only; 9개 게이트웨이 전부 READY MCP 타깃) |
 | **AI Routing** | 하이브리드 | regex fast-path + Haiku 분류기, 게이트 96.9% |
 | **Diagnosis** | light·mid 9 / deep 16 섹션 | Well-Architected 매핑, DOCX/PDF 내보내기 |
 | **UX** | 3-테마 + 모바일 + 4개 언어 | 반응형 대시보드 + Cmd-K + 한/영/中/日 i18n |
@@ -332,7 +332,7 @@ Dashboard는 Next.js 14 thin-BFF입니다. Overview, AI Diagnosis, Assistant, Se
 
 데이터는 Aurora Serverless v2, PostgreSQL 17로 영속 상태를 보관하고, 인벤토리는 41종 리소스 타입을 sync합니다.
 
-AI는 9개 섹션 게이트웨이(8개 AWS 도메인 + external-obs)에 160개 이상의 읽기 전용 도구가 설계되어 있고, 30개 슬라이스 전부 함대 배포되어 9개 게이트웨이 전부 READY 상태입니다. 라우팅은 하이브리드로 게이트 정확도 96.9%를 달성했습니다. 진단은 light·mid 티어가 9섹션(기본 8 + 의도-실제 드리프트 1), deep 티어가 16섹션이며 Well-Architected에 매핑되고 DOCX/PDF로 뽑을 수 있습니다. UX 쪽은 3-테마·모바일 대응에 더해 한국어/English/中文/日本語 4개 언어를 완전히 지원합니다 — 일본어는 최근 복원되어 전체 화면 번역 커버리지 점검까지 마쳤습니다.
+AI는 9개 섹션 게이트웨이(8개 AWS 도메인 + external-obs)에 약 160개의 읽기 전용 도구가 설계되어 있고, 30개 슬라이스 전부 함대 배포되어 9개 게이트웨이 전부 READY 상태입니다. 라우팅은 하이브리드로 게이트 정확도 96.9%를 달성했습니다. 진단은 light·mid 티어가 9섹션(기본 8 + 의도-실제 드리프트 1), deep 티어가 16섹션이며 Well-Architected에 매핑되고 DOCX/PDF로 뽑을 수 있습니다. UX 쪽은 3-테마·모바일 대응에 더해 한국어/English/中文/日本語 4개 언어를 완전히 지원합니다 — 일본어는 최근 복원되어 전체 화면 번역 커버리지 점검까지 마쳤습니다.
 
 {cue: transition}
 이게 어떤 가치를 만드는지 보겠습니다.
@@ -427,7 +427,7 @@ Cmd-K 커맨드 팔레트로 마우스 없이 전체 화면을 이동할 수 있
   <div style="background: var(--blue-bg); border: 1px solid var(--cyan); border-radius: 12px; padding: 1.5rem; text-align: center;">
     <div style="font-size: 3rem; margin-bottom: .75rem;">🧠</div>
     <div style="color: var(--cyan); font-weight: bold; font-size: 1.125rem; margin-bottom: .5rem;">In-Account Bedrock AI</div>
-    <div style="color: var(--text-muted); font-size: .875rem;">고객 계정 안에서 Bedrock 호출<br>외부 AI SaaS API 불필요 — 데이터가 밖으로 안 나감</div>
+    <div style="color: var(--text-muted); font-size: .875rem;">기본 구성: 계정의 Amazon Bedrock에서 모델 호출<br>선택형 anthropic_api는 프롬프트를 Anthropic API로 전송</div>
   </div>
   <div style="background: var(--green-bg); border: 1px solid var(--green); border-radius: 12px; padding: 1.5rem; text-align: center;">
     <div style="font-size: 3rem; margin-bottom: .75rem;">🔒</div>
@@ -446,14 +446,14 @@ Cmd-K 커맨드 팔레트로 마우스 없이 전체 화면을 이동할 수 있
 {timing: 3min}
 AWSops의 차별점은 세 가지로 압축됩니다.
 
-첫째, In-Account Bedrock AI입니다. AI 추론을 고객 AWS 계정 안의 Bedrock에서 직접 호출합니다. OpenAI 같은 외부 AI SaaS API를 쓰지 않으므로 데이터가 계정 밖으로 나가지 않습니다. 금융, 공공, 의료처럼 데이터 주권이 중요한 환경에 적합합니다.
+첫째, In-Account Bedrock AI입니다. 기본 구성(mixed·Bedrock 계열 제공자)에서는 모델 호출이 고객 계정의 Amazon Bedrock에서 처리됩니다. 선택형 anthropic_api 제공자를 켜면 프롬프트가 Anthropic API로 전송되므로, 금융, 공공, 의료처럼 데이터 주권이 중요한 환경에서는 기본 Bedrock 구성을 유지하는 것이 적합합니다.
 
 둘째, 읽기 전용 운영 태세입니다. AWS 리소스 변경과 자율 실행은 프로젝트의 내부 아키텍처 결정 기록에 따라 동결(FROZEN)되어 있고, 예외는 기본 off인 좁은 작업 두 건(자기 웹 서비스 재시작, 커넥터 target 등록)뿐입니다. AI가 진단하고 권고할 뿐 직접 바꾸지 않으므로, 설계 단계에서부터 안전합니다. "read-only"는 AWS 리소스에 한정된 정의이고, 외부 관측성 데이터소스의 읽기/쓰기는 거버넌스 하에 별도로 허용됩니다.
 
 셋째, AI 종합진단 리포트입니다. Well-Architected에 매핑된 light·mid 9섹션, deep 16섹션 리포트를 비동기 워커가 생성하고 DOCX와 PDF로 내보냅니다.
 
 {cue: question}
-외부 AI SaaS에 운영 데이터를 보내는 게 부담스러웠던 분 계시죠? AWSops는 그 경로 자체가 없습니다.
+외부 AI SaaS에 운영 데이터를 보내는 게 부담스러웠던 분 계시죠? 기본 구성에서는 모델 호출이 계정의 Amazon Bedrock에서 처리되고, Anthropic API로 보내는 경로는 운영자가 anthropic_api 제공자를 선택할 때만 켜집니다.
 
 {cue: transition}
 이제 아키텍처를 자세히 살펴보겠습니다.
@@ -473,7 +473,7 @@ AWSops의 차별점은 세 가지로 압축됩니다.
 - **③ Well-Architected** → 종합진단 리포트 자동 생성 (light·mid/deep, DOCX/PDF)
 - **④ 보안성** → Security Findings + CIS Compliance 벤치마크, 둘 다 읽기 전용
 - **⑤ 장애 대응 AI** → AI Assistant/Diagnosis가 메트릭·로그·트레이스·NFM 경로를 자연어로 교차 분석
-- **핵심 차별점** → In-account Bedrock AI + 읽기 전용 태세 + 4개 언어 UX
+- **핵심 차별점** → In-account Bedrock AI(기본 구성) + 읽기 전용 태세 + 4개 언어 UX
 
 :::notes
 {timing: 2min}
@@ -482,7 +482,7 @@ AWSops의 차별점은 세 가지로 압축됩니다.
 AWSops는 처음 세운 5가지 목표를 하나의 대시보드 안에서 동시에 해결합니다.
 가시성은 Overview·Topology·Monitoring에 NFM·Direct Connect를 포함한 네트워크 6종 메뉴까지 통합해서, FinOps는 읽기 전용 비용 분석과 Rightsizing으로, Well-Architected 점검은 자동 생성되는 종합진단 리포트로, 보안성은 Security Findings와 CIS Compliance로, 장애 대응은 AI가 메트릭·로그·트레이스·NFM 경로를 함께 교차 분석하는 것으로 풀었습니다.
 
-그리고 가장 중요한 것은, AI 추론을 고객 계정 안 Bedrock에서 돌리고, AWS 리소스 변경과 자율 실행은 동결한 읽기 전용 태세라는 점입니다. 설계상 안전합니다.
+그리고 가장 중요한 것은, 기본 구성에서는 AI 추론을 고객 계정의 Amazon Bedrock에서 돌리고, AWS 리소스 변경과 자율 실행은 동결한 읽기 전용 태세라는 점입니다. 설계상 안전합니다.
 
 {cue: transition}
 5분 쉬고 아키텍처를 자세히 보겠습니다.
