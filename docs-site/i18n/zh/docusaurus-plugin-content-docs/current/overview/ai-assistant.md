@@ -10,7 +10,7 @@ import AIStreamingFlow from '@site/src/components/diagrams/AIStreamingFlow';
 # AI 助手
 
 :::note 本页部分内容基于 v1
-本页的部分描述（11 级路由表及各路由的工具数量、架构图中的 Gateway·工具·Lambda 数量等）源自 v1，正在逐步更新。
+本页的部分描述（11 级路由表及各路由的工具数量等）源自 v1，正在逐步更新。
 当前 v2 的构成（9 个分区网关、约 160 个工具、30 个 Lambda）请以[AgentCore 概览](./agentcore.md)与[FAQ · AI 助手](../faq/ai-assistant.md)为准。
 :::
 
