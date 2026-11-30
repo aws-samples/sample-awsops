@@ -18,9 +18,6 @@ AI 助手是基于 Amazon Bedrock AgentCore、可以用自然语言分析和管�
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI 助手" />
 
-## 架构
-
-![AI 意图分类流程](/diagrams/ai-routing.png)
 
 ## 11 级路由
 

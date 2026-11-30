@@ -18,9 +18,6 @@ AI アシスタントは、Amazon Bedrock AgentCore をベースに、自然言�
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI アシスタント" />
 
-## アーキテクチャ
-
-![AI 意図分類フロー](/diagrams/ai-routing.png)
 
 ## 11 段階ルーティング
 

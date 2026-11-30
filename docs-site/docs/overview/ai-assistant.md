@@ -18,9 +18,6 @@ AI 어시스턴트는 Amazon Bedrock AgentCore를 기반으로 자연어로 AWS 
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI 어시스턴트" />
 
-## 아키텍처
-
-![AI 의도 분류 흐름](/diagrams/ai-routing.png)
 
 ## 11단계 라우팅
 

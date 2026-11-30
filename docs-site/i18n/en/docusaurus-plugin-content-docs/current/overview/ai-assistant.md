@@ -18,9 +18,6 @@ The AI Assistant is powered by Amazon Bedrock AgentCore, enabling you to analyze
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI Assistant" />
 
-## Architecture
-
-![AI Intent Routing](/diagrams/ai-routing.png)
 
 ## 11-Route Classification
 
