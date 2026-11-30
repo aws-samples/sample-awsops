@@ -86,7 +86,7 @@
         </mxCell>
 
         <!-- Response -->
-        <mxCell id="response" value="&lt;font color='#FFFFFF' style='font-size:13px'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00d4ff' style='font-size:10px'&gt;Multi-route (opt-in, off by default): parallel + synthesis&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0f1629;strokeColor=#00d4ff;strokeWidth=2;arcSize=20;" vertex="1" parent="1">
+        <mxCell id="response" value="&lt;font color='#FFFFFF' style='font-size:13px'&gt;&lt;b&gt;Response&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00d4ff' style='font-size:10px'&gt;Multi-route: parallel processing + synthesis&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0f1629;strokeColor=#00d4ff;strokeWidth=2;arcSize=20;" vertex="1" parent="1">
           <mxGeometry x="310" y="400" width="340" height="50" as="geometry"/>
         </mxCell>
       </root>
