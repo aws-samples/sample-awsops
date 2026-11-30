@@ -326,7 +326,7 @@ def lambda_handler(event, context):
 ### 규칙
 
 - 배포되는 모든 MCP Lambda는 **읽기 전용** (도달성 도구는 SG·NACL·라우트 테이블을 정적으로 평가하며 Reachability Analyzer 경로를 만들지 않음)
-- VPC Lambda(Istio, Steampipe)는 `psycopg2` 대신 `pg8000` 사용
+- PostgreSQL 드라이버를 번들하는 MCP Lambda는 없음 — 인벤토리 리더는 RDS Data API(boto3 `rds-data`)로 Aurora를 읽고, Istio 리더는 Python 표준 라이브러리로 Kubernetes API를 호출 (`pg8000`·Steampipe 미사용)
 - 도구 스키마 형식: `{name, description, inputSchema: {type, properties, required}}`
 
 ## Code Interpreter나 Memory 이름에 하이픈을 쓰면 안 되는 이유는?
