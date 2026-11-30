@@ -362,7 +362,7 @@ network, container, data, security, cost, monitoring, iac, ops, 그리고 extern
 
 1. **Regex fast-path** — 명백한 질의는 즉시 라우팅
 2. **Haiku 5.5 classifier** — 애매하면 분류
-3. **Prompt caching** — 약 **59%** 캐시 히트
+3. **Prompt caching** — Claude 경로의 반복 컨텍스트 캐시
 4. → 섹션 라우팅 → SSE 스트리밍 + 도구 표시
 
 ### Gate Result
@@ -389,7 +389,7 @@ network, container, data, security, cost, monitoring, iac, ops, 그리고 extern
 :::notes
 {timing: 3min}
 9개 게이트웨이 중 어디로 보낼지는 하이브리드 라우팅이 정합니다.
-파이프라인은 3단계입니다. 먼저 regex fast-path가 명백한 질의를 즉시 라우팅합니다. 애매하면 Haiku 5.5 분류기가 판단합니다. 그리고 prompt caching으로 약 59% 캐시 히트를 내서 비용과 지연을 줄입니다. 결정된 섹션으로 라우팅한 뒤 SSE로 응답을 스트리밍하면서 어떤 도구를 호출하는지도 함께 보여줍니다.
+파이프라인은 3단계입니다. 먼저 regex fast-path가 명백한 질의를 즉시 라우팅합니다. 애매하면 Haiku 5.5 분류기가 판단합니다. 그리고 Claude 모델 경로에서는 prompt caching으로 반복되는 컨텍스트를 캐시해 비용과 지연을 줄입니다. 결정된 섹션으로 라우팅한 뒤 SSE로 응답을 스트리밍하면서 어떤 도구를 호출하는지도 함께 보여줍니다.
 {cue: pause}
 게이트 정확도는 69.2%에서 96.9%로 27.7 포인트 올랐고, 2026년 6월 10일에 라이브입니다.
 오른쪽은 챗 UX입니다. 크기 조절과 최대화가 되는 드로어, `/assistant` 풀페이지, react-markdown 렌더링, 그리고 Aurora에 저장되는 스레드 영속까지. 사이드바는 Claude 앱 스타일이라 익숙합니다.
@@ -774,7 +774,7 @@ AgentCore와 워커는 각각의 flag로 apply한 뒤 `make agentcore`, `make wo
 <div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.35);border-radius:12px;padding:1.125rem;margin-top:0.875rem;text-align:center;">
   <span style="font-size:1.5rem;">🧠</span>
   <span style="color:#f59e0b;font-weight:bold;font-size:1rem;margin-left:0.5rem;">In-Account Bedrock</span>
-  <span style="color:#8b95a5;font-size:0.8125rem;margin-left:0.5rem;">— 계정 안에서 추론, 외부 AI SaaS API 없음</span>
+  <span style="color:#8b95a5;font-size:0.8125rem;margin-left:0.5rem;">— 기본 구성은 계정 안 Bedrock 추론 · 선택형 anthropic_api는 Anthropic API로 전송</span>
 </div>
 :::
 
@@ -785,7 +785,7 @@ AWSops는 읽기 전용 AWS 운영 대시보드에 AI 진단을 더한 것입니
 {cue: pause}
 예외는 딱 두 건입니다. 둘 다 프로젝트의 내부 아키텍처 결정 기록에 날짜가 기록된 소유자 승인으로 남아 있고, 기본값은 off입니다. 첫째, 호스트 자기 web 서비스를 Aurora secret 회전 이벤트에 맞춰 force-new-deployment로 재시작하는 것입니다. IAM은 서비스 1개 ARN으로 스코프되고, secret id가 안 맞으면 fail-closed로 아예 안 돕니다. 둘째, 관리자가 데이터소스를 추가하면 자기 AgentCore 게이트웨이에 그 커넥터의 target 하나를 생성하거나 갱신하는 것입니다. 이 스택의 커넥터 Lambda만 가리키고, 삭제나 게이트웨이 관리는 하지 않으며, 계정당 한 스택에서만 켤 수 있습니다. 나머지는 전부 그대로 동결입니다.
 다만 외부 데이터에 대해서는 다릅니다. 외부 관측성 데이터 읽기, 그리고 외부 기록·티켓·메시지 write는 거버넌스 하에 허용됩니다. SSRF 방어, Secrets 관리, DLP와 redaction, human-gate를 모두 거칩니다. 즉 AWS 리소스는 안 건드리지만, 외부 시스템에 리포트를 보내거나 티켓을 끊는 건 통제된 형태로 가능합니다.
-그리고 핵심 차별점, AI 추론은 고객 계정 안 Bedrock에서 돌립니다. 외부 AI SaaS API가 없으므로 운영 데이터가 계정 밖으로 나가지 않습니다.
+그리고 핵심 차별점, 기본 구성(mixed·Bedrock 계열 제공자)에서는 모델 호출이 고객 계정의 Amazon Bedrock에서 처리됩니다. 선택형 anthropic_api 제공자를 켜면 프롬프트가 Anthropic API로 전송되며, 이 경로는 운영자가 명시적으로 선택할 때만 열립니다.
 {cue: transition}
 전체를 한 장으로 정리하겠습니다.
 :::
@@ -804,7 +804,7 @@ AWSops는 읽기 전용 AWS 운영 대시보드에 AI 진단을 더한 것입니
 - **AgentCore 섹션 에이전트** — 9 게이트웨이 · ~160 read-only 도구(30슬라이스 전부 LIVE)로 라이브 AWS 읽기
 - **하이브리드 라우팅 + 멀티 계정** — regex + Haiku 분류기 + caching, STS AssumeRole fan-out
 - **OOM-safe 비동기 워커 티어** — SQS + SFN + Lambda/Fargate, 진단·스케줄·알림·컴플라이언스 처리
-- **읽기 전용 동결 태세** — AWS 변경·자율 동결 + 기본 off 예외 2건, in-account Bedrock
+- **읽기 전용 동결 태세** — AWS 변경·자율 동결 + 기본 off 예외 2건, 기본 구성은 in-account Bedrock
 
 :::notes
 {timing: 2min}

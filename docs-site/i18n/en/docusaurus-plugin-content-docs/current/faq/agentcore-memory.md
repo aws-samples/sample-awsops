@@ -325,8 +325,8 @@ An STS AssumeRole helper for cross-account access. It **caches credentials for 5
 
 ### Rules
 
-- All Lambdas are **read-only** (with a few exceptions such as reachability path creation)
-- VPC Lambdas (Istio, Steampipe) use `pg8000` instead of `psycopg2`
+- Every deployed MCP Lambda is **read-only** (the reachability tool evaluates SGs, NACLs and route tables statically and creates no Reachability Analyzer path)
+- No MCP Lambda bundles a PostgreSQL driver — the inventory reader reads Aurora through the RDS Data API (boto3 `rds-data`), and the Istio reader calls the Kubernetes API with the Python standard library (no `pg8000`, no Steampipe)
 - Tool schema format: `{name, description, inputSchema: {type, properties, required}}`
 
 ## Why can't I use hyphens in Code Interpreter or Memory names?

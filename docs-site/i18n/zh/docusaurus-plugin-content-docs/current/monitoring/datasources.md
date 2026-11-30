@@ -351,7 +351,7 @@ curl -X POST '/awsops/api/datasources' \
 
 ```
 "帮我比较 Prometheus CPU 尖峰和 CloudWatch 告警"
-→ datasource + monitoring 多路由 → 交叉相关分析
+→ datasource + monitoring 多路由 → 交叉相关分析（启用可选的多路由合成时）
 ```
 
 :::tip AI 关键词

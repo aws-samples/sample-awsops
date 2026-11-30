@@ -325,8 +325,8 @@ def lambda_handler(event, context):
 
 ### 规则
 
-- 所有 Lambda 都是**只读**的（可达性路径创建等少数例外）
-- VPC Lambda（Istio、Steampipe）使用 `pg8000` 代替 `psycopg2`
+- 部署的所有 MCP Lambda 都是**只读**的（可达性工具静态评估 SG、NACL 与路由表，不创建 Reachability Analyzer 路径）
+- 没有 MCP Lambda 打包 PostgreSQL 驱动 — 清单读取器通过 RDS Data API（boto3 `rds-data`）读取 Aurora，Istio 读取器用 Python 标准库调用 Kubernetes API（不使用 `pg8000` 和 Steampipe）
 - 工具 schema 格式：`{name, description, inputSchema: {type, properties, required}}`
 
 ## 为什么 Code Interpreter 或 Memory 的名称中不能使用连字符？

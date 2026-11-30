@@ -23,19 +23,22 @@
                     <mxGeometry x="1015" y="42" width="140" height="36" as="geometry"/>
                 </mxCell>
                 <mxCell id="model-gpt" value="&lt;font color='#f472b6' style='font-size:13px'&gt;&lt;b&gt;GPT-6 Luna&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt;Chat (AgentCore Runtime)&lt;br&gt;GPT-6.1 Terra — Query Generation&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#f472b6;strokeWidth=1.5;" parent="1" vertex="1">
-                    <mxGeometry x="955" y="98" width="190" height="68" as="geometry"/>
+                    <mxGeometry x="955" y="98" width="190" height="58" as="geometry"/>
                 </mxCell>
                 <mxCell id="model-sonnet" value="&lt;font color='#00d4ff' style='font-size:13px'&gt;&lt;b&gt;Claude Haiku 5.5&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt;Intent Classification&lt;br&gt;Route Selection (9 sections)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00d4ff;strokeWidth=1.5;" parent="1" vertex="1">
-                    <mxGeometry x="955" y="178" width="190" height="68" as="geometry"/>
+                    <mxGeometry x="955" y="164" width="190" height="58" as="geometry"/>
                 </mxCell>
-                <mxCell id="model-opus" value="&lt;font color='#a855f7' style='font-size:13px'&gt;&lt;b&gt;Claude Opus 5.5&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt;Deep Analysis (AI Diagnosis worker,&lt;br&gt;NOT the Runtime) — Report (15 sections)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#a855f7;strokeWidth=1.5;" parent="1" vertex="1">
-                    <mxGeometry x="955" y="258" width="190" height="68" as="geometry"/>
+                <mxCell id="model-claude-sonnet" value="&lt;font color='#60a5fa' style='font-size:13px'&gt;&lt;b&gt;Claude Sonnet 5.5&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt;Synthesis · Query-Gen Fallback&lt;br&gt;AI Diagnosis default (9 / 16 sections)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#60a5fa;strokeWidth=1.5;" parent="1" vertex="1">
+                    <mxGeometry x="955" y="230" width="190" height="58" as="geometry"/>
+                </mxCell>
+                <mxCell id="model-opus" value="&lt;font color='#a855f7' style='font-size:13px'&gt;&lt;b&gt;Claude Opus 5.5&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt;AI Diagnosis Deep-tier option&lt;br&gt;(worker, NOT the Runtime)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#a855f7;strokeWidth=1.5;" parent="1" vertex="1">
+                    <mxGeometry x="955" y="296" width="190" height="58" as="geometry"/>
                 </mxCell>
                 <mxCell id="model-memory" value="&lt;font color='#00ff88' style='font-size:13px'&gt;&lt;b&gt;Memory Store&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt;Conversation History&lt;br&gt;365-day Retention&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00ff88;strokeWidth=1.5;" parent="1" vertex="1">
-                    <mxGeometry x="955" y="338" width="190" height="68" as="geometry"/>
+                    <mxGeometry x="955" y="362" width="190" height="58" as="geometry"/>
                 </mxCell>
                 <mxCell id="model-code" value="&lt;font color='#f59e0b' style='font-size:13px'&gt;&lt;b&gt;Code Interpreter&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt;Python Sandbox&lt;br&gt;pandas, matplotlib&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#f59e0b;strokeWidth=1.5;" parent="1" vertex="1">
-                    <mxGeometry x="955" y="418" width="190" height="68" as="geometry"/>
+                    <mxGeometry x="955" y="428" width="190" height="58" as="geometry"/>
                 </mxCell>
                 <mxCell id="arrow-rb" value="&lt;font color='#01A88D' style='font-size:10px'&gt;Tool + Run&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;html=1;rounded=0;strokeColor=#01A88D;strokeWidth=2;endArrow=block;endFill=1;dashed=1;" parent="1" source="runtime-box" target="bedrock-box" edge="1">
                     <mxGeometry relative="1" as="geometry"/>
@@ -52,31 +55,31 @@
                 <mxCell id="gw-title" value="&lt;font color='#00d4ff' style='font-size:13px'&gt;&lt;b&gt;9 Routed Sections&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=top;resizable=0;points=[];autosize=1;" parent="1" vertex="1">
                     <mxGeometry x="110" y="145" width="200" height="20" as="geometry"/>
                 </mxCell>
-                <mxCell id="gw-network" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Network&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00d4ff' style='font-size:18px'&gt;&lt;b&gt;16&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00d4ff;strokeWidth=1.5;" parent="1" vertex="1">
+                <mxCell id="gw-network" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Network&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00d4ff' style='font-size:18px'&gt;&lt;b&gt;17&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00d4ff;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="120" y="170" width="240" height="65" as="geometry"/>
                 </mxCell>
-                <mxCell id="gw-container-gw" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Container&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00ff88' style='font-size:18px'&gt;&lt;b&gt;12&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00ff88;strokeWidth=1.5;" parent="1" vertex="1">
+                <mxCell id="gw-container-gw" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Container&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00ff88' style='font-size:18px'&gt;&lt;b&gt;19&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00ff88;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="380" y="170" width="240" height="65" as="geometry"/>
                 </mxCell>
                 <mxCell id="gw-iac" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;IaC&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#f59e0b' style='font-size:18px'&gt;&lt;b&gt;12&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#f59e0b;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="640" y="170" width="240" height="65" as="geometry"/>
                 </mxCell>
-                <mxCell id="gw-data" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Data&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#a855f7' style='font-size:18px'&gt;&lt;b&gt;28&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#a855f7;strokeWidth=1.5;" parent="1" vertex="1">
+                <mxCell id="gw-data" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Data&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#a855f7' style='font-size:18px'&gt;&lt;b&gt;24&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#a855f7;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="120" y="250" width="240" height="65" as="geometry"/>
                 </mxCell>
                 <mxCell id="gw-security" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Security&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#ef4444' style='font-size:18px'&gt;&lt;b&gt;14&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#ef4444;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="380" y="250" width="240" height="65" as="geometry"/>
                 </mxCell>
-                <mxCell id="gw-monitoring" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Monitoring&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00d4ff' style='font-size:18px'&gt;&lt;b&gt;40&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00d4ff;strokeWidth=1.5;" parent="1" vertex="1">
+                <mxCell id="gw-monitoring" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Monitoring&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00d4ff' style='font-size:18px'&gt;&lt;b&gt;36&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00d4ff;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="640" y="250" width="240" height="65" as="geometry"/>
                 </mxCell>
                 <mxCell id="gw-cost" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Cost&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#f59e0b' style='font-size:18px'&gt;&lt;b&gt;14&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#f59e0b;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="120" y="330" width="240" height="65" as="geometry"/>
                 </mxCell>
-                <mxCell id="gw-ops" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Ops&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00ff88' style='font-size:18px'&gt;&lt;b&gt;5&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00ff88;strokeWidth=1.5;" parent="1" vertex="1">
+                <mxCell id="gw-ops" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;Ops&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#00ff88' style='font-size:18px'&gt;&lt;b&gt;11&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#00ff88;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="380" y="330" width="240" height="65" as="geometry"/>
                 </mxCell>
-                <mxCell id="gw-extobs" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;External-Obs&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#a855f7' style='font-size:18px'&gt;&lt;b&gt;3&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#a855f7;strokeWidth=1.5;" parent="1" vertex="1">
+                <mxCell id="gw-extobs" value="&lt;font color='#FFFFFF' style='font-size:12px'&gt;&lt;b&gt;External-Obs&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#a855f7' style='font-size:18px'&gt;&lt;b&gt;13&lt;/b&gt;&lt;/font&gt;&lt;font color='#aaaaaa' style='font-size:10px'&gt; tools&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1a2540;strokeColor=#a855f7;strokeWidth=1.5;" parent="1" vertex="1">
                     <mxGeometry x="640" y="330" width="240" height="65" as="geometry"/>
                 </mxCell>
                 <mxCell id="arrow-gl" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeColor=#00d4ff;strokeWidth=2;endArrow=block;endFill=1;" parent="1" source="gw-container" target="lambda-box" edge="1">
@@ -88,7 +91,7 @@
                 <mxCell id="lambda-icon" value="" style="shape=mxgraph.aws4.lambda;sketch=0;fillColor=#ED7100;strokeColor=none;" parent="1" vertex="1">
                     <mxGeometry x="120" y="455" width="50" height="50" as="geometry"/>
                 </mxCell>
-                <mxCell id="lambda-label" value="&lt;font color='#FFFFFF' style='font-size:15px'&gt;&lt;b&gt;23 Lambda Functions&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:11px'&gt;VPC Internal | Direct AWS API Calls (17 base + 6 integration)&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;" parent="1" vertex="1">
+                <mxCell id="lambda-label" value="&lt;font color='#FFFFFF' style='font-size:15px'&gt;&lt;b&gt;30 Lambda Functions&lt;/b&gt;&lt;/font&gt;&lt;br&gt;&lt;font color='#aaaaaa' style='font-size:11px'&gt;Read-only MCP tools (21 core + 9 integration, flag-gated)&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;" parent="1" vertex="1">
                     <mxGeometry x="180" y="455" width="400" height="50" as="geometry"/>
                 </mxCell>
             </root>

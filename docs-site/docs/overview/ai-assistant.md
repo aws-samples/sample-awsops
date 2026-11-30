@@ -9,6 +9,11 @@ import AIStreamingFlow from '@site/src/components/diagrams/AIStreamingFlow';
 
 # AI 어시스턴트
 
+:::note 일부 내용은 v1 기준입니다
+이 페이지의 일부 서술(11단계 라우팅 표와 라우트별 도구 수, 아키텍처 다이어그램의 게이트웨이·도구·Lambda 수 등)은 v1 기준이며 단계적으로 갱신 중입니다.
+현행 v2 구성(9개 섹션 게이트웨이, 약 160개 도구, 30개 Lambda)은 [AgentCore 개요](./agentcore.md)와 [FAQ · AI 어시스턴트](../faq/ai-assistant.md)를 기준으로 참조하세요.
+:::
+
 AI 어시스턴트는 Amazon Bedrock AgentCore를 기반으로 자연어로 AWS 인프라를 분석하고 관리할 수 있는 기능입니다.
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI 어시스턴트" />
@@ -197,6 +202,10 @@ CloudWatch 및 CloudTrail 분석에 사용됩니다.
 
 ## 멀티 라우트
 
+:::note 선택형 기능 (기본 꺼짐)
+멀티 라우트 합성은 `multi_route_synthesis_enabled`(기본 `false`)를 켠 경우에만 동작합니다. 꺼져 있으면 각 질문은 하나의 섹션으로만 라우팅됩니다.
+:::
+
 하나의 질문이 여러 도메인에 걸쳐 있을 때 최대 3개의 라우트로 분류되어 병렬 처리됩니다.
 
 **예시:**
@@ -241,12 +250,12 @@ CloudWatch 및 CloudTrail 분석에 사용됩니다.
 
 | 모드 | 적용 경로 | 방식 |
 |------|----------|------|
-| **Real Streaming** | 멀티 라우트 합성 | Bedrock Converse API — 토큰 단위 즉시 전송 |
+| **Real Streaming** | 멀티 라우트 합성(선택형, 기본 꺼짐) | Bedrock Converse API — 토큰 단위 즉시 전송 |
 | **Simulated Streaming** | 단일 Gateway 응답 | 50자 청크 + 15ms 딜레이 — 타이핑 효과 |
 | **Direct Streaming** | aws-data (Steampipe+Bedrock) | Bedrock 네이티브 스트리밍 |
 
 :::info 멀티 라우트 합성 스트리밍
-2-3개 라우트의 병렬 실행 결과를 합성할 때, Bedrock Converse Stream API(`ConverseStreamCommand`)를 사용하여 합성 과정을 실시간으로 스트리밍합니다. 사용자는 합성 결과가 생성되는 즉시 화면에서 확인할 수 있습니다.
+멀티 라우트 합성을 켠 경우(선택형, 기본 꺼짐) 2-3개 라우트의 병렬 실행 결과를 합성할 때, Bedrock Converse Stream API(`ConverseStreamCommand`)를 사용하여 합성 과정을 실시간으로 스트리밍합니다. 사용자는 합성 결과가 생성되는 즉시 화면에서 확인할 수 있습니다.
 :::
 
 ## 도구 사용 표시

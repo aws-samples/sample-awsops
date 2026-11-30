@@ -14,7 +14,7 @@ AgentCore は Amazon Bedrock AgentCore Runtime と Gateway をベースに、AI 
 <Screenshot src="/screenshots/overview/agentcore-routing.png" alt="AI アシスタントのルーティングバッジ" />
 
 :::tip 顧客セッションポイント
-**8 つの AWS ドメイン Gateway + external-obs（外部オブザーバビリティ）= 9 つのルーティングセクション** · 全カタログ基準で **160 個の MCP ツール**（Lambda ターゲット 27 個の定義分 — ベンダーホスティングの mcpServer ターゲットは除く） · **30 個の Lambda スライス**（21 個は `agentcore_enabled`、9 個は `integrations_enabled` でゲート、いずれもデフォルト off）をサーバーレスで運用し、分類器が質問を 1〜3 個のルートに分類して**並列呼び出し後に合成**します。→ [なぜ AWSops なのか](./why-awsops)
+**8 つの AWS ドメイン Gateway + external-obs（外部オブザーバビリティ）= 9 つのルーティングセクション** · 全カタログ基準で **160 個の MCP ツール**（Lambda ターゲット 27 個の定義分 — ベンダーホスティングの mcpServer ターゲットは除く） · **30 個の Lambda スライス**（21 個は `agentcore_enabled`、9 個は `integrations_enabled` でゲート、いずれもデフォルト off）をサーバーレスで運用し、分類器が質問をセクションへルーティングし、オプションのマルチルート合成（`multi_route_synthesis_enabled`、既定でオフ）を有効にすると 1〜3 個のルートを**並列呼び出し後に合成**します。→ [なぜ AWSops なのか](./why-awsops)
 :::
 
 ## アーキテクチャ
@@ -171,7 +171,7 @@ Python コード実行のためのサンドボックス環境を提供します�
 v2 は v1 の独立した「AgentCore」ダッシュボードページ（呼び出し統計・設定照会）の代わりに、**[AI アシスタント](../overview/assistant)のチャット画面内で**ルーティング情報をインライン表示します。
 
 - 回答ごとにどのセクション（Gateway）が処理したかを**バッジ**で表示します。
-- 複数ドメインを並列照会して合成した回答は、`multi:network+data` のように貢献した各 Gateway の **「via」チップ**で表示されます。
+- オプションのマルチルート合成（`multi_route_synthesis_enabled`、既定でオフ）を有効にした場合、複数ドメインを並列照会して合成した回答は、`multi:network+data` のように貢献した各 Gateway の **「via」チップ**で表示されます。
 - 別のルートで再度質問できる**代替ルートチップ**（最大 2 個）も併せて提供されます。
 - チャットレールで最近の会話スレッド一覧を確認できます（全文検索機能はまだありません）。
 

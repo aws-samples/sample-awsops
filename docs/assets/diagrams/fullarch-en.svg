@@ -50,43 +50,43 @@
   <text x="216" y="379" fill="#545B64" font-size="8" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LIVE SQL</text>
   <rect x="40" y="100" width="96" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="40" y="100" width="96" height="48" rx="6" fill="rgba(84,91,100,0.10)" stroke="#7D8998" stroke-width="1"/>
-  <rect x="48" y="106" width="28" height="12" rx="2" fill="transparent" stroke="#7D8998" stroke-width="0.8" opacity="0.6"/>
-  <text x="62" y="115" fill="#7D8998" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+  <rect x="48" y="94" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#7D8998" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="62" y="103" fill="#7D8998" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
   <text x="88" y="128" fill="#232F3E" font-size="11" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Viewer / browser</text>
   <rect x="176" y="100" width="120" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="176" y="100" width="120" height="48" rx="6" fill="rgba(35,47,62,0.03)" stroke="rgba(35,47,62,0.30)" stroke-width="1"/>
-  <rect x="184" y="106" width="28" height="12" rx="2" fill="transparent" stroke="rgba(35,47,62,0.30)" stroke-width="0.8" opacity="0.6"/>
-  <text x="198" y="115" fill="rgba(35,47,62,0.30)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CDN</text>
+  <rect x="184" y="94" width="28" height="12" rx="2" fill="#FFFFFF" stroke="rgba(35,47,62,0.30)" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="198" y="103" fill="rgba(35,47,62,0.30)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CDN</text>
   <text x="236" y="118" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">CloudFront</text>
   <text x="236" y="134" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">TLS</text>
   <rect x="320" y="100" width="140" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="320" y="100" width="140" height="48" rx="6" fill="rgba(35,47,62,0.03)" stroke="rgba(35,47,62,0.30)" stroke-width="1"/>
-  <rect x="328" y="106" width="28" height="12" rx="2" fill="transparent" stroke="rgba(35,47,62,0.30)" stroke-width="0.8" opacity="0.6"/>
-  <text x="342" y="115" fill="rgba(35,47,62,0.30)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+  <rect x="328" y="94" width="28" height="12" rx="2" fill="#FFFFFF" stroke="rgba(35,47,62,0.30)" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="342" y="103" fill="rgba(35,47,62,0.30)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
   <text x="390" y="118" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">VPC Origin</text>
   <text x="390" y="134" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">https-only:443</text>
   <rect x="484" y="100" width="120" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="484" y="100" width="120" height="48" rx="6" fill="rgba(35,47,62,0.03)" stroke="rgba(35,47,62,0.30)" stroke-width="1"/>
-  <rect x="492" y="106" width="28" height="12" rx="2" fill="transparent" stroke="rgba(35,47,62,0.30)" stroke-width="0.8" opacity="0.6"/>
-  <text x="506" y="115" fill="rgba(35,47,62,0.30)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ALB</text>
+  <rect x="492" y="94" width="28" height="12" rx="2" fill="#FFFFFF" stroke="rgba(35,47,62,0.30)" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="506" y="103" fill="rgba(35,47,62,0.30)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ALB</text>
   <text x="544" y="118" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Internal ALB</text>
   <text x="544" y="134" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">HTTPS:443</text>
   <rect x="176" y="180" width="200" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="176" y="180" width="200" height="48" rx="6" fill="rgba(221,52,76,0.03)" stroke="rgba(221,52,76,0.45)" stroke-width="1" stroke-dasharray="4,4"/>
-  <rect x="184" y="186" width="28" height="12" rx="2" fill="transparent" stroke="rgba(221,52,76,0.45)" stroke-width="0.8" opacity="0.6"/>
-  <text x="198" y="195" fill="rgba(221,52,76,0.45)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SEC</text>
+  <rect x="184" y="174" width="28" height="12" rx="2" fill="#FFFFFF" stroke="rgba(221,52,76,0.45)" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="198" y="183" fill="rgba(221,52,76,0.45)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SEC</text>
   <text x="276" y="198" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Lambda@Edge</text>
   <text x="276" y="214" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">viewer-request, RS256</text>
   <rect x="400" y="180" width="180" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="400" y="180" width="180" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="408" y="186" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="422" y="195" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">IDP</text>
+  <rect x="408" y="174" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="422" y="183" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">IDP</text>
   <text x="490" y="198" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Cognito User Pool</text>
   <text x="490" y="214" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">PKCE public client</text>
   <rect x="200" y="300" width="200" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="200" y="300" width="200" height="48" rx="6" fill="rgba(236,114,17,0.08)" stroke="#EC7211" stroke-width="1"/>
-  <rect x="208" y="306" width="28" height="12" rx="2" fill="transparent" stroke="#EC7211" stroke-width="0.8" opacity="0.6"/>
-  <text x="222" y="315" fill="#EC7211" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BFF</text>
+  <rect x="208" y="294" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#EC7211" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="222" y="303" fill="#EC7211" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BFF</text>
   <text x="300" y="318" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Fargate web</text>
   <text x="300" y="334" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">thin-BFF, arm64</text>
   <rect x="440" y="300" width="112" height="56" rx="0" fill="#FFFFFF"/>
@@ -96,56 +96,56 @@
   <text x="496" y="338" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">PG 17.9</text>
   <rect x="580" y="396" width="180" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="580" y="396" width="180" height="48" rx="6" fill="rgba(35,47,62,0.02)" stroke="rgba(35,47,62,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
-  <rect x="588" y="402" width="28" height="12" rx="2" fill="transparent" stroke="rgba(35,47,62,0.20)" stroke-width="0.8" opacity="0.6"/>
-  <text x="602" y="411" fill="rgba(35,47,62,0.20)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FDW</text>
+  <rect x="588" y="390" width="28" height="12" rx="2" fill="#FFFFFF" stroke="rgba(35,47,62,0.20)" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="602" y="399" fill="rgba(35,47,62,0.20)" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FDW</text>
   <text x="670" y="414" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Steampipe Fargate</text>
   <text x="670" y="430" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">FDW + inventory sync</text>
   <rect x="176" y="520" width="180" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="176" y="520" width="180" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="184" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="198" y="535" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">MEM</text>
+  <rect x="184" y="514" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="198" y="523" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">MEM</text>
   <text x="266" y="538" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Memory + Code</text>
   <text x="266" y="554" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">Interpreter</text>
   <rect x="380" y="520" width="180" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="380" y="520" width="180" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="388" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="402" y="535" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+  <rect x="388" y="514" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="402" y="523" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
   <text x="470" y="538" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Bedrock</text>
   <text x="470" y="551" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">GPT-6 Luna / GPT-6.1 Terra</text>
   <text x="470" y="562" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">Claude Sonnet/Opus/Haiku 5.5</text>
   <rect x="584" y="520" width="160" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="584" y="520" width="160" height="48" rx="6" fill="rgba(236,114,17,0.05)" stroke="#EC7211" stroke-width="1"/>
-  <rect x="592" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#EC7211" stroke-width="0.8" opacity="0.6"/>
-  <text x="606" y="535" fill="#EC7211" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AI</text>
+  <rect x="592" y="514" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#EC7211" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="606" y="523" fill="#EC7211" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AI</text>
   <text x="664" y="538" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">AgentCore Runtime</text>
   <text x="664" y="554" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">Strands agent</text>
   <rect x="768" y="520" width="160" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="768" y="520" width="160" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="776" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="790" y="535" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">GW</text>
+  <rect x="776" y="514" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="790" y="523" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">GW</text>
   <text x="848" y="538" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">9 section gateways</text>
   <text x="848" y="554" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">read-only MCP</text>
   <rect x="952" y="520" width="140" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="952" y="520" width="140" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="960" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="974" y="535" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">MCP</text>
+  <rect x="960" y="514" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="974" y="523" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">MCP</text>
   <text x="1022" y="548" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">MCP tool Lambdas</text>
   <rect x="176" y="596" width="140" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="176" y="596" width="140" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="184" y="602" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="198" y="611" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SQS</text>
+  <rect x="184" y="590" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="198" y="599" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SQS</text>
   <text x="246" y="614" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">SQS + ESM</text>
   <text x="246" y="630" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">kill-switch</text>
   <rect x="340" y="596" width="160" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="340" y="596" width="160" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="348" y="602" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="362" y="611" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FN</text>
+  <rect x="348" y="590" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="362" y="599" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FN</text>
   <text x="420" y="614" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Dispatcher Lambda</text>
   <text x="420" y="630" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">idempotent</text>
   <rect x="524" y="596" width="140" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="524" y="596" width="140" height="48" rx="6" fill="#FFFFFF" stroke="#232F3E" stroke-width="1"/>
-  <rect x="532" y="602" width="28" height="12" rx="2" fill="transparent" stroke="#232F3E" stroke-width="0.8" opacity="0.6"/>
-  <text x="546" y="611" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SFN</text>
+  <rect x="532" y="590" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#232F3E" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="546" y="599" fill="#232F3E" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SFN</text>
   <text x="594" y="614" fill="#232F3E" font-size="12" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Step Functions</text>
   <text x="594" y="630" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">Standard</text>
   <rect x="688" y="596" width="140" height="48" rx="6" fill="#FFFFFF"/>
@@ -158,8 +158,8 @@
   <text x="942" y="630" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">long / OOM-risk</text>
   <rect x="1132" y="520" width="96" height="48" rx="6" fill="#FFFFFF"/>
   <rect x="1132" y="520" width="96" height="48" rx="6" fill="rgba(84,91,100,0.10)" stroke="#7D8998" stroke-width="1"/>
-  <rect x="1140" y="526" width="28" height="12" rx="2" fill="transparent" stroke="#7D8998" stroke-width="0.8" opacity="0.6"/>
-  <text x="1154" y="535" fill="#7D8998" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+  <rect x="1140" y="514" width="28" height="12" rx="2" fill="#FFFFFF" stroke="#7D8998" stroke-width="0.8" stroke-opacity="0.6"/>
+  <text x="1154" y="523" fill="#7D8998" font-size="7" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
   <text x="1180" y="538" fill="#232F3E" font-size="11" font-weight="600" font-family="'Amazon Ember', 'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Live AWS APIs</text>
   <text x="1180" y="554" fill="#545B64" font-size="9" font-family="'Geist Mono', 'Amazon Ember Mono', ui-monospace, monospace" text-anchor="middle">read-only</text>
   <line x1="40" y1="692" x2="1240" y2="692" stroke="rgba(35,47,62,0.10)" stroke-width="0.8"/>

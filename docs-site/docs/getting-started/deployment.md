@@ -8,6 +8,12 @@ import DeploymentPipeline from '@site/src/components/diagrams/DeploymentPipeline
 
 # 배포 가이드
 
+:::caution 레거시 문서 (v1 기준)
+이 문서는 v1 배포 절차(CDK · EC2 · `scripts/06*` 셸 스크립트) 기준으로 작성되었으며, 표에 나온 Gateway·Lambda·도구 수도 v1 값입니다.
+현행 v2는 Terraform(`terraform/foundation/`)으로 배포합니다 — [저장소 README의 Installation](https://github.com/aws-samples/sample-awsops#installation)과
+[AgentCore 개요](../overview/agentcore.md)를 참조하세요.
+:::
+
 AWSops를 새 AWS 계정에 배포하기 위한 전체 과정을 설명합니다.
 
 <DeploymentPipeline />

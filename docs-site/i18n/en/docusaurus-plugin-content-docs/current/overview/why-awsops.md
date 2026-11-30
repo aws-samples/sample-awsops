@@ -35,7 +35,7 @@ What used to require jumping across dozens of consoles is consolidated into **on
 | AI | **Amazon Bedrock AgentCore** (Runtime/Gateway/Code Interpreter/Memory) + Bedrock models |
 | IaC | AWS CDK |
 
-- Data, AI, auth, and edge all stay inside AWS, so **data governance and compliance stay simple**.
+- With the default model providers (mixed or Bedrock), data, AI, auth, and edge all stay inside AWS, so **data governance and compliance stay simple**. The optional `anthropic_api` provider sends model prompts to the Anthropic API.
 
 :::tip Session point
 "The dashboard itself is built the AWS Well-Architected way" — and because it is open source, that implementation is verifiable.
@@ -134,10 +134,10 @@ No need to memorize a different query language per tool — **one line of natura
 
 | Strength | Detail |
 |----------|--------|
-| **AI tool architecture** | 8 role-based AgentCore gateways · **125 MCP tools** · 19 Lambda |
-| **Multi-route synthesis** | the classifier routes a question to 1–3 of 11 routes and **calls them in parallel, then synthesizes** |
+| **AI tool architecture** | 9 section AgentCore gateways · **~160 MCP tools** · 30 Lambdas |
+| **Multi-route synthesis** | opt-in (`multi_route_synthesis_enabled`, off by default) — the classifier routes a question to 1–3 sections and **calls them in parallel, then synthesizes** |
 | **Alert pipeline** | webhook (CloudWatch SNS/Alertmanager/Grafana) → correlation → automatic AI diagnosis → Slack |
-| **Event pre-scaling** | historical-metric analysis → Bedrock generates multi-phase warm-up plans/scripts (review-then-run) |
+| **Event pre-scaling** | (v1 feature — no screen in the current v2 web app) historical-metric analysis → Bedrock generates multi-phase warm-up plans/scripts (review-then-run) |
 | **CIS compliance** | Powerpipe benchmarks CIS v1.5–v4.0, **431 controls** |
 | **Security design** | SSRF allowlist on outbound calls, admin gate (adminEmails), read-only by default (changes are exported as scripts only; two owner-approved, default-off exceptions — its own web-service restart and connector target registration) |
 
@@ -148,7 +148,7 @@ No need to memorize a different query language per tool — **one line of natura
 ## Recommended demo flow (customer session)
 
 1. **Dashboard** — all accounts/resources in one view (demo account switching)
-2. **AI assistant** — a natural-language query like "find security groups open to 0.0.0.0/0" → multi-route in action
+2. **AI assistant** — a natural-language query like "find security groups open to 0.0.0.0/0" → multi-route in action (when opt-in `multi_route_synthesis_enabled` is on)
 3. **AI diagnosis** — generate a Well-Architected report → export DOCX/PDF
 4. **EKS container cost** — OpenCost per-namespace cost
 5. **Natural-language observability query** — auto-generate PromQL in `/datasources/explore`

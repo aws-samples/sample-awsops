@@ -325,8 +325,8 @@ def lambda_handler(event, context):
 
 ### ルール
 
-- すべての Lambda は**読み取り専用**（到達性経路の作成など一部例外あり）
-- VPC Lambda（Istio、Steampipe）は `psycopg2` の代わりに `pg8000` を使用
+- デプロイされるすべての MCP Lambda は**読み取り専用**（到達性ツールは SG・NACL・ルートテーブルを静的に評価し、Reachability Analyzer のパスは作成しません）
+- PostgreSQL ドライバーをバンドルする MCP Lambda はありません — インベントリリーダーは RDS Data API（boto3 `rds-data`）で Aurora を読み、Istio リーダーは Python 標準ライブラリで Kubernetes API を呼び出します（`pg8000`・Steampipe は不使用）
 - ツールスキーマ形式：`{name, description, inputSchema: {type, properties, required}}`
 
 ## Code Interpreter や Memory の名前にハイフンを使ってはいけない理由は？

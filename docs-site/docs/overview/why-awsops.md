@@ -35,7 +35,7 @@ import Screenshot from '@site/src/components/Screenshot';
 | AI | **Amazon Bedrock AgentCore** (Runtime/Gateway/Code Interpreter/Memory) + Bedrock 모델 |
 | IaC | AWS CDK |
 
-- 데이터·AI·인증·엣지가 전부 AWS 안에서 끝나므로 **데이터 거버넌스·컴플라이언스가 단순**합니다.
+- 기본 모델 제공자(mixed·Bedrock 계열)에서는 데이터·AI·인증·엣지가 전부 AWS 안에서 끝나므로 **데이터 거버넌스·컴플라이언스가 단순**합니다. 선택형 `anthropic_api` 제공자를 켜면 모델 프롬프트가 Anthropic API로 전송됩니다.
 
 :::tip 세션 포인트
 "이 대시보드 자체가 AWS Well-Architected하게 만들어졌다" — 오픈소스라 그 구현을 직접 검증할 수 있습니다.
@@ -134,10 +134,10 @@ AWS 데이터에 더해 기존 관측성 스택을 **데이터소스로 연동**
 
 | 강점 | 내용 |
 |------|------|
-| **AI 도구 아키텍처** | 8개 역할 기반 AgentCore Gateway · **125 MCP 도구** · 19 Lambda |
-| **멀티 라우트 합성** | 분류기가 질문을 11개 라우트 중 1~3개로 분류해 **병렬 호출 후 종합** |
+| **AI 도구 아키텍처** | 9개 섹션 AgentCore Gateway · **약 160 MCP 도구** · 30 Lambda |
+| **멀티 라우트 합성** | 선택형(`multi_route_synthesis_enabled`, 기본 꺼짐) — 분류기가 질문을 1~3개 섹션으로 분류해 **병렬 호출 후 종합** |
 | **알림 파이프라인** | 웹훅(CloudWatch SNS/Alertmanager/Grafana) → 상관 분석 → AI 자동 진단 → Slack |
-| **이벤트 사전 스케일링** | 과거 메트릭 분석 → Bedrock이 다단계 워밍업 플랜·스크립트 생성(검토-후-실행) |
+| **이벤트 사전 스케일링** | (v1 기능 — 현행 v2 웹에는 화면 없음) 과거 메트릭 분석 → Bedrock이 다단계 워밍업 플랜·스크립트 생성(검토-후-실행) |
 | **CIS 컴플라이언스** | Powerpipe로 CIS v1.5~v4.0, **431개 컨트롤** 벤치마크 |
 | **보안 설계** | 외부 호출 SSRF allowlist, 관리자 게이트(adminEmails), 기본 읽기 전용(변경 작업은 스크립트로만 내보냄; 예외는 소유자가 승인한 기본 꺼짐 작업 2건 — 자체 웹 서비스 재시작, 커넥터 대상 등록) |
 
@@ -148,7 +148,7 @@ AWS 데이터에 더해 기존 관측성 스택을 **데이터소스로 연동**
 ## 권장 데모 흐름 (고객 세션)
 
 1. **대시보드** — 전 계정/전 리소스가 한 화면에 (멀티 어카운트 전환 시연)
-2. **AI 어시스턴트** — "보안 그룹 중 0.0.0.0/0 열린 거 찾아줘" 같은 자연어 질의 → 멀티 라우트 동작
+2. **AI 어시스턴트** — "보안 그룹 중 0.0.0.0/0 열린 거 찾아줘" 같은 자연어 질의 → 멀티 라우트 동작(선택형 `multi_route_synthesis_enabled`를 켠 경우)
 3. **AI 종합 진단** — Well-Architected 리포트 생성 → DOCX/PDF 내보내기
 4. **EKS 컨테이너 비용** — OpenCost 네임스페이스별 비용
 5. **자연어 관측성 쿼리** — `/datasources/explore`에서 PromQL 자동 생성

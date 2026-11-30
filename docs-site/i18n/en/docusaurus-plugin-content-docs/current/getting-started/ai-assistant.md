@@ -133,7 +133,7 @@ Example: `Network Gateway (17 tools)`, `Bedrock + Steampipe SQL`
 Responses are streamed in real-time and displayed progressively on screen. The optimal streaming mode is automatically selected based on the response path:
 
 - **Single Gateway response**: Displayed naturally with a typing effect
-- **Multi-route synthesis**: Real-time streaming of synthesis results via Bedrock Converse API
+- **Multi-route synthesis** (opt-in, off by default): Real-time streaming of synthesis results via Bedrock Converse API
 - **Data queries (aws-data)**: Bedrock native token streaming
 
 ## Model Selection
