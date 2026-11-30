@@ -351,7 +351,7 @@ curl -X POST '/awsops/api/datasources' \
 
 ```
 "Prometheus の CPU スパイクと CloudWatch アラームを比較して"
-→ datasource + monitoring マルチルート → クロス相関分析
+→ datasource + monitoring マルチルート → クロス相関分析（オプションのマルチルート合成を有効にした場合）
 ```
 
 :::tip AI キーワード

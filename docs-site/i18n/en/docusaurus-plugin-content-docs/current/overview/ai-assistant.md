@@ -198,6 +198,10 @@ Used for general AWS questions, documentation search, and best practices.
 
 ## Multi-Route
 
+:::note Opt-in capability (off by default)
+Multi-route synthesis runs only when `multi_route_synthesis_enabled` (default `false`) is turned on. When it is off, each question is routed to a single section.
+:::
+
 When a single question spans multiple domains, it's classified into up to 3 routes for parallel processing.
 
 **Examples:**
@@ -242,12 +246,12 @@ Three streaming modes are automatically selected based on the response path:
 
 | Mode | Applied Path | Method |
 |------|-------------|--------|
-| **Real Streaming** | Multi-route synthesis | Bedrock Converse API — token-level immediate delivery |
+| **Real Streaming** | Multi-route synthesis (opt-in, off by default) | Bedrock Converse API — token-level immediate delivery |
 | **Simulated Streaming** | Single Gateway response | 50-char chunks + 15ms delay — typing effect |
 | **Direct Streaming** | aws-data (Steampipe+Bedrock) | Bedrock native streaming |
 
 :::info Multi-Route Synthesis Streaming
-When synthesizing results from 2-3 parallel routes, the Bedrock Converse Stream API (`ConverseStreamCommand`) streams the synthesis process in real-time. Users can see the synthesized results as they are generated.
+When opt-in multi-route synthesis is on (off by default) and results from 2-3 parallel routes are synthesized, the Bedrock Converse Stream API (`ConverseStreamCommand`) streams the synthesis process in real-time. Users can see the synthesized results as they are generated.
 :::
 
 ## Tool Usage Display

@@ -322,7 +322,7 @@ Combine datasource queries with AWS resources for root cause analysis:
 
 ```
 "Compare Prometheus CPU spike with CloudWatch alarms"
-→ datasource + monitoring multi-route → cross-source correlation
+→ datasource + monitoring multi-route → cross-source correlation (when opt-in multi-route synthesis is on)
 ```
 
 :::tip AI Keywords

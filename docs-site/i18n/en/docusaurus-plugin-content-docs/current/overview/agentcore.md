@@ -171,7 +171,7 @@ Provides a sandbox environment for Python code execution.
 Instead of v1's separate "AgentCore" dashboard page (call statistics, config lookup), v2 shows routing information inline **inside the [AI Assistant](../overview/assistant) chat screen**.
 
 - Each answer shows a **badge** for which section (Gateway) handled it.
-- Answers synthesized from multiple domains in parallel show **"via" chips**, one per contributing Gateway (e.g. `multi:network+data`).
+- With opt-in multi-route synthesis on (`multi_route_synthesis_enabled`, off by default), answers synthesized from multiple domains in parallel show **"via" chips**, one per contributing Gateway (e.g. `multi:network+data`).
 - Up to two **alternate-route chips** let you re-ask via a different route.
 - The chat rail lists recent conversation threads (no full-text search yet).
 

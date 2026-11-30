@@ -134,7 +134,7 @@ EC2·Lambda·ECS/ECR·EKS（Pod/Node/Deployment/Service/Explorer）·VPC·CloudF
 | 优势 | 内容 |
 |------|------|
 | **AI 工具架构** | 9 个分区 AgentCore Gateway · **约 160 个 MCP 工具** · 30 个 Lambda |
-| **多路由合成** | 分类器将问题分类到 1~3 个分区，**并行调用后综合** |
+| **多路由合成** | 可选（`multi_route_synthesis_enabled`，默认关闭）— 分类器将问题分类到 1~3 个分区，**并行调用后综合** |
 | **告警流水线** | Webhook（CloudWatch SNS/Alertmanager/Grafana）→ 关联分析 → AI 自动诊断 → Slack |
 | **事件预扩容** | （v1 功能 — 当前 v2 Web 应用中无此界面）分析历史指标 → Bedrock 生成多阶段预热计划·脚本（审核后执行） |
 | **CIS 合规** | 使用 Powerpipe 进行 CIS v1.5~v4.0、**431 个控制项**基准测试 |
@@ -147,7 +147,7 @@ EC2·Lambda·ECS/ECR·EKS（Pod/Node/Deployment/Service/Explorer）·VPC·CloudF
 ## 推荐演示流程（客户会话）
 
 1. **仪表板** — 全账户/全资源尽在一个界面（演示多账户切换）
-2. **AI 助手** — "找出开放了 0.0.0.0/0 的安全组"这样的自然语言查询 → 多路由运行
+2. **AI 助手** — "找出开放了 0.0.0.0/0 的安全组"这样的自然语言查询 → 多路由运行（启用可选的 `multi_route_synthesis_enabled` 时）
 3. **AI 综合诊断** — 生成 Well-Architected 报告 → 导出 DOCX/PDF
 4. **EKS 容器成本** — OpenCost 按命名空间的成本
 5. **自然语言可观测性查询** — 在 `/datasources/explore` 中自动生成 PromQL

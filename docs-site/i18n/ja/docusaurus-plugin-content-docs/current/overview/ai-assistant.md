@@ -202,6 +202,10 @@ CloudWatch および CloudTrail の分析に使用されます。
 
 ## マルチルート
 
+:::note オプション機能（既定でオフ）
+マルチルート合成は `multi_route_synthesis_enabled`（既定 `false`）を有効にした場合のみ動作します。無効の場合、各質問は 1 つのセクションにのみルーティングされます。
+:::
+
 1 つの質問が複数のドメインにまたがる場合、最大 3 個のルートに分類されて並列処理されます。
 
 **例:**
@@ -246,12 +250,12 @@ CloudWatch および CloudTrail の分析に使用されます。
 
 | モード | 適用経路 | 方式 |
 |------|----------|------|
-| **Real Streaming** | マルチルート合成 | Bedrock Converse API — トークン単位で即時送信 |
+| **Real Streaming** | マルチルート合成（オプション、既定でオフ） | Bedrock Converse API — トークン単位で即時送信 |
 | **Simulated Streaming** | 単一 Gateway 応答 | 50 文字チャンク + 15ms ディレイ — タイピング効果 |
 | **Direct Streaming** | aws-data（Steampipe+Bedrock） | Bedrock ネイティブストリーミング |
 
 :::info マルチルート合成ストリーミング
-2〜3 個のルートの並列実行結果を合成する際、Bedrock Converse Stream API（`ConverseStreamCommand`）を使用して合成過程をリアルタイムにストリーミングします。ユーザーは合成結果が生成されると同時に画面で確認できます。
+マルチルート合成を有効にした場合（オプション、既定でオフ）、2〜3 個のルートの並列実行結果を合成する際、Bedrock Converse Stream API（`ConverseStreamCommand`）を使用して合成過程をリアルタイムにストリーミングします。ユーザーは合成結果が生成されると同時に画面で確認できます。
 :::
 
 ## ツール使用の表示

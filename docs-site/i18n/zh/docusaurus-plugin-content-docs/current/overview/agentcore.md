@@ -171,7 +171,7 @@ v2 由 8 个 AWS 领域 Gateway（`awsops-v2-{network,container,data,security,co
 v2 不再使用 v1 那样单独的 "AgentCore" 仪表板页面（调用统计·配置查询），而是**在 [AI 助手](../overview/assistant)聊天界面内**以内联方式展示路由信息。
 
 - 每条回答都会以**徽章**显示由哪个分区（Gateway）处理。
-- 并行查询多个领域后合成的回答会以 `multi:network+data` 这样的形式，用参与的各 Gateway 的 **"via" 标签片**显示。
+- 启用可选的多路由合成（`multi_route_synthesis_enabled`，默认关闭）时，并行查询多个领域后合成的回答会以 `multi:network+data` 这样的形式，用参与的各 Gateway 的 **"via" 标签片**显示。
 - 同时提供最多 2 个可用其他路由再次提问的**备选路由标签片**。
 - 可以在聊天侧栏中查看最近的对话线程列表（尚不支持全文搜索功能）。
 

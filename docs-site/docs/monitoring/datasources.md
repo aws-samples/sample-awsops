@@ -347,7 +347,7 @@ curl -X POST '/awsops/api/datasources' \
 
 ```
 "Prometheus CPU 스파이크와 CloudWatch 알람 비교해줘"
-→ datasource + monitoring 멀티 라우트 → 교차 상관 분석
+→ datasource + monitoring 멀티 라우트 → 교차 상관 분석 (선택형 멀티 라우트 합성을 켠 경우)
 ```
 
 :::tip AI 키워드

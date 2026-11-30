@@ -202,6 +202,10 @@ AI 助手会分析问题并自动分类到最合适的路由。优先级：`code
 
 ## 多路由
 
+:::note 可选功能（默认关闭）
+多路由合成仅在启用 `multi_route_synthesis_enabled`（默认 `false`）时运行。关闭时，每个问题只路由到一个分区。
+:::
+
 当一个问题涉及多个领域时，最多会被分类到 3 个路由并行处理。
 
 **示例：**
@@ -246,12 +250,12 @@ AI 助手会分析问题并自动分类到最合适的路由。优先级：`code
 
 | 模式 | 适用路径 | 方式 |
 |------|----------|------|
-| **Real Streaming** | 多路由合成 | Bedrock Converse API — 按 token 即时发送 |
+| **Real Streaming** | 多路由合成（可选，默认关闭） | Bedrock Converse API — 按 token 即时发送 |
 | **Simulated Streaming** | 单一 Gateway 响应 | 50 字符分块 + 15ms 延迟 — 打字效果 |
 | **Direct Streaming** | aws-data（Steampipe+Bedrock） | Bedrock 原生流式传输 |
 
 :::info 多路由合成流式传输
-在合成 2~3 个路由的并行执行结果时，使用 Bedrock Converse Stream API（`ConverseStreamCommand`）实时流式呈现合成过程。用户可以在合成结果生成的同时立即在屏幕上看到。
+启用多路由合成（可选，默认关闭）后，在合成 2~3 个路由的并行执行结果时，使用 Bedrock Converse Stream API（`ConverseStreamCommand`）实时流式呈现合成过程。用户可以在合成结果生成的同时立即在屏幕上看到。
 :::
 
 ## 工具使用显示
