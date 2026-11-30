@@ -14,7 +14,7 @@ AgentCore는 Amazon Bedrock AgentCore Runtime과 Gateway를 기반으로 AI 어�
 <Screenshot src="/screenshots/overview/agentcore-routing.png" alt="AI 어시스턴트의 라우팅 배지" />
 
 :::tip 고객 세션 포인트
-**8개 AWS 도메인 Gateway + external-obs(외부 관측성) = 9개 라우팅 섹션** · 전체 카탈로그 기준 **160개 MCP 도구**(Lambda 타깃 27개 정의분 — 벤더 호스팅 mcpServer 타깃 제외) · **30개 Lambda 슬라이스**(21개는 `agentcore_enabled`, 9개는 `integrations_enabled` 게이트, 둘 다 기본 off)를 서버리스로 운영하고, 분류기가 질문을 1~3개 라우트로 분류해 **병렬 호출 후 합성**합니다. → [왜 AWSops인가](./why-awsops)
+**8개 AWS 도메인 Gateway + external-obs(외부 관측성) = 9개 라우팅 섹션** · 전체 카탈로그 기준 **160개 MCP 도구**(Lambda 타깃 27개 정의분 — 벤더 호스팅 mcpServer 타깃 제외) · **30개 Lambda 슬라이스**(21개는 `agentcore_enabled`, 9개는 `integrations_enabled` 게이트, 둘 다 기본 off)를 서버리스로 운영하고, 분류기가 질문을 섹션으로 라우팅하며, 선택형 멀티 라우트 합성(`multi_route_synthesis_enabled`, 기본 꺼짐)을 켜면 1~3개 라우트를 **병렬 호출 후 합성**합니다. → [왜 AWSops인가](./why-awsops)
 :::
 
 ## 아키텍처

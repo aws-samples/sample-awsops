@@ -14,7 +14,7 @@ AgentCore handles tool execution for the [AI Assistant](../overview/assistant), 
 <Screenshot src="/screenshots/overview/agentcore-routing.png" alt="AI Assistant routing badges" />
 
 :::tip Customer-session point
-**8 AWS-domain Gateways + external-obs (external observability) = 9 routed sections** · **160 MCP tools** across the full catalog (the 27 Lambda targets — vendor-hosted mcpServer targets excluded) · **30 Lambda slices** (21 gated on `agentcore_enabled`, 9 on `integrations_enabled`, both off by default) run serverless. The classifier routes each question to 1-3 routes and **calls them in parallel, then synthesizes**. → [Why AWSops](./why-awsops)
+**8 AWS-domain Gateways + external-obs (external observability) = 9 routed sections** · **160 MCP tools** across the full catalog (the 27 Lambda targets — vendor-hosted mcpServer targets excluded) · **30 Lambda slices** (21 gated on `agentcore_enabled`, 9 on `integrations_enabled`, both off by default) run serverless. The classifier routes each question to a section; with opt-in multi-route synthesis (`multi_route_synthesis_enabled`, off by default) it routes to 1-3 routes and **calls them in parallel, then synthesizes**. → [Why AWSops](./why-awsops)
 :::
 
 ## Architecture

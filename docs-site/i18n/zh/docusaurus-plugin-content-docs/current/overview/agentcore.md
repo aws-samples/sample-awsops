@@ -14,7 +14,7 @@ AgentCore 基于 Amazon Bedrock AgentCore Runtime 和 Gateway，负责 AI 助手
 <Screenshot src="/screenshots/overview/agentcore-routing.png" alt="AI 助手的路由徽章" />
 
 :::tip 客户会话要点
-**8 个 AWS 领域 Gateway + external-obs（外部可观测性）= 9 个路由分区** · 按完整目录计 **160 个 MCP 工具**（27 个 Lambda 目标的定义 — 不含厂商托管的 mcpServer 目标） · 以无服务器方式运营 **30 个 Lambda 切片**（21 个由 `agentcore_enabled` 门控，9 个由 `integrations_enabled` 门控，两者默认均为 off），分类器将问题分类到 1~3 个路由，**并行调用后合成**。→ [为什么选择 AWSops](./why-awsops)
+**8 个 AWS 领域 Gateway + external-obs（外部可观测性）= 9 个路由分区** · 按完整目录计 **160 个 MCP 工具**（27 个 Lambda 目标的定义 — 不含厂商托管的 mcpServer 目标） · 以无服务器方式运营 **30 个 Lambda 切片**（21 个由 `agentcore_enabled` 门控，9 个由 `integrations_enabled` 门控，两者默认均为 off），分类器将问题路由到分区；启用可选的多路由合成（`multi_route_synthesis_enabled`，默认关闭）后，会分类到 1~3 个路由并**并行调用后合成**。→ [为什么选择 AWSops](./why-awsops)
 :::
 
 ## 架构

@@ -14,7 +14,7 @@ AgentCore は Amazon Bedrock AgentCore Runtime と Gateway をベースに、AI 
 <Screenshot src="/screenshots/overview/agentcore-routing.png" alt="AI アシスタントのルーティングバッジ" />
 
 :::tip 顧客セッションポイント
-**8 つの AWS ドメイン Gateway + external-obs（外部オブザーバビリティ）= 9 つのルーティングセクション** · 全カタログ基準で **160 個の MCP ツール**（Lambda ターゲット 27 個の定義分 — ベンダーホスティングの mcpServer ターゲットは除く） · **30 個の Lambda スライス**（21 個は `agentcore_enabled`、9 個は `integrations_enabled` でゲート、いずれもデフォルト off）をサーバーレスで運用し、分類器が質問を 1〜3 個のルートに分類して**並列呼び出し後に合成**します。→ [なぜ AWSops なのか](./why-awsops)
+**8 つの AWS ドメイン Gateway + external-obs（外部オブザーバビリティ）= 9 つのルーティングセクション** · 全カタログ基準で **160 個の MCP ツール**（Lambda ターゲット 27 個の定義分 — ベンダーホスティングの mcpServer ターゲットは除く） · **30 個の Lambda スライス**（21 個は `agentcore_enabled`、9 個は `integrations_enabled` でゲート、いずれもデフォルト off）をサーバーレスで運用し、分類器が質問をセクションへルーティングし、オプションのマルチルート合成（`multi_route_synthesis_enabled`、既定でオフ）を有効にすると 1〜3 個のルートを**並列呼び出し後に合成**します。→ [なぜ AWSops なのか](./why-awsops)
 :::
 
 ## アーキテクチャ
