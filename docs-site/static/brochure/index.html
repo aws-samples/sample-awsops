@@ -446,7 +446,7 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
         </div>
         <h3 data-i18n="pillar2.title">AI 진단 &amp; 어시스턴트</h3>
-        <p data-i18n="pillar2.p">질문을 분류기가 1~3개 게이트웨이로 병렬 라우팅해 종합. SSE 스트리밍, Python Code Interpreter, 대화 기록, 최대 16개 섹션 Bedrock 리포트.</p>
+        <p data-i18n="pillar2.p">분류기가 질문을 섹션 게이트웨이로 라우팅(선택형 멀티 라우트 합성은 기본 꺼짐 — 켜면 1~3개를 병렬 조회해 종합). SSE 스트리밍, Python Code Interpreter, 대화 기록, 최대 16개 섹션 Bedrock 리포트.</p>
       </article>
       <article class="pillar reveal">
         <div class="pn">03</div>
@@ -477,8 +477,8 @@
       </div>
       <div class="feat reveal">
         <div class="fic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><circle cx="12" cy="10" r="1"/><circle cx="8" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg></div>
-        <h3 data-i18n="feat2.title">AI 어시스턴트 (멀티 라우트)</h3>
-        <p data-i18n="feat2.p">하이브리드 라우팅(정규식 fast-path + Haiku 분류기 + 프롬프트 캐싱)으로 적합한 게이트웨이에 병렬 질의 후 답을 합성.</p>
+        <h3 data-i18n="feat2.title">AI 어시스턴트 (하이브리드 라우팅)</h3>
+        <p data-i18n="feat2.p">하이브리드 라우팅(정규식 fast-path + Haiku 분류기 + 프롬프트 캐싱)으로 적합한 게이트웨이에 질의. 여러 게이트웨이 병렬 질의·합성은 선택형(기본 꺼짐).</p>
         <span class="tag" data-i18n="feat2.tag">SSE · Code Interpreter · 스레드 영속</span>
       </div>
       <div class="feat reveal">
@@ -572,7 +572,7 @@
     <div class="sec-head reveal">
       <div class="kicker">Amazon Bedrock AgentCore</div>
       <h2 data-i18n="ai.h2">섹션별 전문 <em>에이전트 함대</em>.</h2>
-      <p data-i18n="ai.p">하나의 AgentCore Runtime(Strands) 위에서 섹션 게이트웨이들이 라이브 AWS를 조회합니다. 분류기가 질문을 적합한 게이트웨이로 라우팅하고 결과를 합성합니다.</p>
+      <p data-i18n="ai.p">하나의 AgentCore Runtime(Strands) 위에서 섹션 게이트웨이들이 라이브 AWS를 조회합니다. 분류기가 질문을 적합한 게이트웨이로 라우팅합니다(여러 게이트웨이 결과 합성은 선택형, 기본 꺼짐).</p>
     </div>
     <div class="gw-wrap reveal">
       <table class="gw">
