@@ -14,6 +14,13 @@
   2026-06-11 freeze **solely** for the writes enumerated below; every other ADR-005 prohibition stands.
   It does not create a general "awsops-owned resources" category and is not a scoping clarification.
 
+### Ratification record
+
+- Multi-AI panel: 2026-11-05 (participants and outcome above).
+- Implementation merged to dev in commit `9299708d1` ("feat: register connector targets when a datasource is added", PR #231).
+- Owner sign-off: Junseok Oh, 2026-11-05; re-confirmed by the owner on 2026-11-30 before the 0.11.0 dev→main promotion.
+- The exception stays default-off (`connector_target_sync_enabled` / `CONNECTOR_TARGET_SYNC_ENABLED`); every other ADR-005 prohibition stands.
+
 ## Context
 
 Registering a ClickHouse, Prometheus, Loki, Tempo or Mimir datasource stores its endpoint in Aurora,
