@@ -10,7 +10,7 @@ import AIStreamingFlow from '@site/src/components/diagrams/AIStreamingFlow';
 # AI アシスタント
 
 :::note 一部の内容は v1 基準です
-このページの記述の一部（11 段階ルーティング表とルート別ツール数、アーキテクチャ図の Gateway・ツール・Lambda 数など）は v1 時点のもので、段階的に更新中です。
+このページの記述の一部（11 段階ルーティング表とルート別ツール数など）は v1 時点のもので、段階的に更新中です。
 現行 v2 の構成（9 つのセクションゲートウェイ、約 160 個のツール、30 個の Lambda）は [AgentCore 概要](./agentcore.md)と[FAQ · AI アシスタント](../faq/ai-assistant.md)を参照してください。
 :::
 
@@ -18,9 +18,6 @@ AI アシスタントは、Amazon Bedrock AgentCore をベースに、自然言�
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI アシスタント" />
 
-## アーキテクチャ
-
-![AI 意図分類フロー](/diagrams/ai-routing.png)
 
 ## 11 段階ルーティング
 
