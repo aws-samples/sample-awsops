@@ -14,7 +14,7 @@ AgentCore는 Amazon Bedrock AgentCore Runtime과 Gateway를 기반으로 AI 어�
 <Screenshot src="/screenshots/overview/agentcore-routing.png" alt="AI 어시스턴트의 라우팅 배지" />
 
 :::tip 고객 세션 포인트
-**8개 AWS 도메인 Gateway + external-obs(외부 관측성) = 9개 라우팅 섹션** · 전체 카탈로그 기준 **160개 MCP 도구**(Lambda 타깃 27개 정의분 — 벤더 호스팅 mcpServer 타깃 제외) · **30개 Lambda 슬라이스**(21개는 `agentcore_enabled`, 9개는 `integrations_enabled` 게이트, 둘 다 기본 off)를 서버리스로 운영하고, 분류기가 질문을 1~3개 라우트로 분류해 **병렬 호출 후 합성**합니다. → [왜 AWSops인가](./why-awsops)
+**8개 AWS 도메인 Gateway + external-obs(외부 관측성) = 9개 라우팅 섹션** · 전체 카탈로그 기준 **160개 MCP 도구**(Lambda 타깃 27개 정의분 — 벤더 호스팅 mcpServer 타깃 제외) · **30개 Lambda 슬라이스**(21개는 `agentcore_enabled`, 9개는 `integrations_enabled` 게이트, 둘 다 기본 off)를 서버리스로 운영하고, 분류기가 질문을 섹션으로 라우팅하며, 선택형 멀티 라우트 합성(`multi_route_synthesis_enabled`, 기본 꺼짐)을 켜면 1~3개 라우트를 **병렬 호출 후 합성**합니다. → [왜 AWSops인가](./why-awsops)
 :::
 
 ## 아키텍처
@@ -45,7 +45,7 @@ AgentCore는 Amazon Bedrock AgentCore Runtime과 Gateway를 기반으로 AI 어�
 | **엔진** | Strands Agent Framework |
 | **컨테이너** | Docker arm64 (ECR 저장, `make agentcore`) |
 | **실행 환경** | AgentCore 관리형 서비스(Bedrock AgentCore Runtime) |
-| **모델** | Claude Haiku 4.5(ADR-038 라우팅 분류기) / **Runtime 자체는 Sonnet 4.6만** 실행(`agent/agent.py` 하드코딩). Opus 4.8은 Runtime이 아니라 별도의 **AI 진단(비동기 워커)** Deep 티어에서만 선택적으로 사용 |
+| **모델** | 채팅 Runtime 기본값은 **GPT-6 Luna**이며 Terraform 변수 `agentcore_chat_model_id`로 Claude Sonnet 5.5로 되돌릴 수 있습니다(적용된 값이 매 프로비저닝마다 반영). Explore 쿼리 생성은 GPT-6.1 Terra → Claude Sonnet 5.5 fallback, AI 진단은 Sonnet 5.5 / Deep 선택은 Opus 5.5, 라우팅·도움말은 Haiku 5.5를 사용합니다 |
 
 ### 상태
 
@@ -116,14 +116,14 @@ IAM 및 보안 분석 도구를 제공합니다. (P1f에 배포된 슬라이스)
 
 ### Monitoring Gateway (36 tools)
 
-CloudWatch, CloudTrail(AWS 네이티브)에 더해 OpenSearch, Loki/Tempo/Mimir(관측성 스택) 도구를 제공합니다(Prometheus·ClickHouse는 External-Obs 담당 — ADR-004).
+CloudWatch, CloudTrail(AWS 네이티브)에 더해 OpenSearch, Loki/Tempo/Mimir(관측성 스택) 도구를 제공합니다(Prometheus·ClickHouse는 External-Obs 담당).
 
 | 카테고리 | 도구 |
 |---------|------|
 | **cloudwatch-mcp** (11) | 메트릭/알람/로그 인사이트 조회 |
 | **cloudtrail-mcp** (5) | `lookup_events`, `list_event_data_stores`, `lake_query`, `get_query_status`, `get_query_results` |
 | **opensearch-mcp** (4) | OpenSearch 도메인/인덱스 조회 |
-| **loki-mcp / tempo-mcp / mimir-mcp** (loki 5 · tempo 5 · mimir 6, `integrations_enabled`) | LogQL/TraceQL 조회 — Loki/Tempo/Mimir는 이 Gateway에 잔류(ADR-004; Prometheus·ClickHouse는 External-Obs로 이동) |
+| **loki-mcp / tempo-mcp / mimir-mcp** (loki 5 · tempo 5 · mimir 6, `integrations_enabled`) | LogQL/TraceQL 조회 — Loki/Tempo/Mimir는 이 Gateway에 잔류(Prometheus·ClickHouse는 External-Obs로 이동) |
 
 ### Cost Gateway (14 tools)
 
@@ -146,7 +146,7 @@ AWS 문서 검색·운영 도우미·인벤토리 조회 도구를 제공합니�
 
 ### External-Obs (13 tools, 라우팅 키: `observability`)
 
-외부 관측성·연동 커넥터를 호스팅하는 9번째 라우팅 섹션(ADR-004 개정 2026-06-24). 카탈로그에는 `notion-mcp`(3 tools)가 정의되어 있습니다(`integrations_enabled` 게이트, 기본 off). Prometheus(6 tools)·ClickHouse(4 tools) 커넥터 타깃도 이 섹션에 배치됩니다(`catalog.py` — `prometheus-mcp-target`/`clickhouse-mcp-target`의 gateway=external-obs).
+외부 관측성·연동 커넥터를 호스팅하는 9번째 라우팅 섹션. 카탈로그에는 `notion-mcp`(3 tools)가 정의되어 있습니다(`integrations_enabled` 게이트, 기본 off). Prometheus(6 tools)·ClickHouse(4 tools) 커넥터 타깃도 이 섹션에 배치됩니다(`catalog.py` — `prometheus-mcp-target`/`clickhouse-mcp-target`의 gateway=external-obs).
 
 ## Code Interpreter
 
@@ -171,7 +171,7 @@ Python 코드 실행을 위한 샌드박스 환경을 제공합니다.
 v2는 v1의 별도 "AgentCore" 대시보드 페이지(호출 통계·설정 조회) 대신, **[AI 어시스턴트](../overview/assistant) 채팅 화면 안에서** 라우팅 정보를 인라인으로 보여줍니다.
 
 - 답변마다 어떤 섹션(Gateway)이 처리했는지 **배지**로 표시됩니다.
-- 여러 도메인을 병렬 조회해 합성한 답변은 `multi:network+data`처럼 기여한 각 Gateway의 **"via" 칩**으로 표시됩니다.
+- 선택형 멀티 라우트 합성(`multi_route_synthesis_enabled`, 기본 꺼짐)을 켠 경우, 여러 도메인을 병렬 조회해 합성한 답변은 `multi:network+data`처럼 기여한 각 Gateway의 **"via" 칩**으로 표시됩니다.
 - 다른 라우트로 다시 물어볼 수 있는 **대안 라우트 칩**(최대 2개)도 함께 제공됩니다.
 - 채팅 레일에서 최근 대화 스레드 목록을 확인할 수 있습니다(전문 검색 기능은 아직 없음).
 
@@ -186,7 +186,7 @@ AgentCore Runtime ARN·Memory ID 등 설정 값은 **SSM에만** 존재하며 UI
 | **대화 이력 보관** | 최대 365일 |
 | **AgentCore 응답** | 최종 텍스트만 반환(도구 추론은 타이핑 효과로 스트리밍) |
 | **도구 활성화 플래그** | 30개 슬라이스는 `agentcore_enabled`(21)·`integrations_enabled`(9) 게이트 — 라이브 환경은 함대 배포 완료(2026-08-02), 신규 설치 기본값은 off |
-| **벤더 mcpServer 타깃** | external-obs의 벤더 호스팅 mcpServer 타깃(Datadog·Dynatrace·New Relic)은 `capability=read`가 프로토콜 수준에서 강제되지 않음(ADR-017) — read-only 보장은 Lambda 타깃 기준이며, 엔드포인트 미설정 시 SKIP. 런타임에서는 fail-closed 도구 allowlist(`OFFICIAL_MCP_TOOL_ALLOWLIST_JSON` — 카탈로그에 전사된 read 도구만 통과, `agent/agent.py`)가 보완 |
+| **벤더 mcpServer 타깃** | external-obs의 벤더 호스팅 mcpServer 타깃(Datadog·Dynatrace·New Relic)은 `capability=read`가 프로토콜 수준에서 강제되지 않음 — read-only 보장은 Lambda 타깃 기준이며, 엔드포인트 미설정 시 SKIP. 런타임에서는 fail-closed 도구 allowlist(`OFFICIAL_MCP_TOOL_ALLOWLIST_JSON` — 카탈로그에 전사된 read 도구만 통과, `agent/agent.py`)가 보완 |
 
 ## 다음 단계
 

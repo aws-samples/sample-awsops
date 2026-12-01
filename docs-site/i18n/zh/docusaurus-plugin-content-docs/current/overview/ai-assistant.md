@@ -9,13 +9,15 @@ import AIStreamingFlow from '@site/src/components/diagrams/AIStreamingFlow';
 
 # AI 助手
 
+:::note 本页部分内容基于 v1
+本页的部分描述（11 级路由表及各路由的工具数量等）源自 v1，正在逐步更新。
+当前 v2 的构成（9 个分区网关、约 160 个工具、30 个 Lambda）请以[AgentCore 概览](./agentcore.md)与[FAQ · AI 助手](../faq/ai-assistant.md)为准。
+:::
+
 AI 助手是基于 Amazon Bedrock AgentCore、可以用自然语言分析和管理 AWS 基础设施的功能。
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI 助手" />
 
-## 架构
-
-![AI 意图分类流程](/diagrams/ai-routing.png)
 
 ## 11 级路由
 
@@ -197,6 +199,10 @@ AI 助手会分析问题并自动分类到最合适的路由。优先级：`code
 
 ## 多路由
 
+:::note 可选功能（默认关闭）
+多路由合成仅在启用 `multi_route_synthesis_enabled`（默认 `false`）时运行。关闭时，每个问题只路由到一个分区。
+:::
+
 当一个问题涉及多个领域时，最多会被分类到 3 个路由并行处理。
 
 **示例：**
@@ -241,12 +247,12 @@ AI 助手会分析问题并自动分类到最合适的路由。优先级：`code
 
 | 模式 | 适用路径 | 方式 |
 |------|----------|------|
-| **Real Streaming** | 多路由合成 | Bedrock Converse API — 按 token 即时发送 |
+| **Real Streaming** | 多路由合成（可选，默认关闭） | Bedrock Converse API — 按 token 即时发送 |
 | **Simulated Streaming** | 单一 Gateway 响应 | 50 字符分块 + 15ms 延迟 — 打字效果 |
 | **Direct Streaming** | aws-data（Steampipe+Bedrock） | Bedrock 原生流式传输 |
 
 :::info 多路由合成流式传输
-在合成 2~3 个路由的并行执行结果时，使用 Bedrock Converse Stream API（`ConverseStreamCommand`）实时流式呈现合成过程。用户可以在合成结果生成的同时立即在屏幕上看到。
+启用多路由合成（可选，默认关闭）后，在合成 2~3 个路由的并行执行结果时，使用 Bedrock Converse Stream API（`ConverseStreamCommand`）实时流式呈现合成过程。用户可以在合成结果生成的同时立即在屏幕上看到。
 :::
 
 ## 工具使用显示
@@ -271,6 +277,8 @@ AI: (VPC 列表响应)
 用户: "告诉我其中 default VPC 的详细信息"
 AI: (参照之前的上下文给出 default VPC 详细响应)
 ```
+
+在 `/topology` 站点流量视图中，当某个域名的流量显示在屏幕上时，该流量会随问题一起作为数据（而非对 AI 的指令）仅发送给内置代理（不会发送给自定义代理），且不会保存在对话历史中。
 
 ### 已保存历史（AgentCore Memory）
 

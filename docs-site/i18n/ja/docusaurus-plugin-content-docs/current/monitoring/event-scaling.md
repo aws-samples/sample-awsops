@@ -1,14 +1,19 @@
 ---
 sidebar_position: 10
 title: イベント事前スケーリング
-description: ADR-010 Phase 1+2 — トラフィックイベント登録、過去メトリクス分析、AI ベースのウォームアップスクリプト生成
+description: トラフィックイベント登録、過去メトリクス分析、AI ベースのウォームアップスクリプト生成
 ---
 
 import Screenshot from '@site/src/components/Screenshot';
 
 # イベント事前スケーリング (Event Pre-Scaling)
 
-`/event-scaling` ページは、今後のトラフィックイベント（ブラックフライデー、チケット販売開始、ライブ配信など）に備えた **AI ベースの事前ウォームアップ計画**を生成します。ADR-010 Phase 1+2 の実装であり、**計画生成 + スクリプトのエクスポートまでのみ**を実行し、**実行はオペレーターが手動レビュー後に直接実行**します。
+:::caution レガシーページ（v1 基準）
+このページは v1 時代のイベント事前スケーリング画面（`data/config.json`・`data/event-scaling/` 保存パス）を基準に書かれています。
+現行 v2 の Web アプリには `/event-scaling` 画面はありません。
+:::
+
+`/event-scaling` ページは、今後のトラフィックイベント（ブラックフライデー、チケット販売開始、ライブ配信など）に備えた **AI ベースの事前ウォームアップ計画**を生成します。この機能は**計画生成 + スクリプトのエクスポートまでのみ**を実行し、**実行はオペレーターが手動レビュー後に直接実行**します。
 
 <Screenshot src="/screenshots/overview/event-scaling.png" alt="イベント事前スケーリングページ" />
 
@@ -16,7 +21,7 @@ import Screenshot from '@site/src/components/Screenshot';
 
 | 項目 | 値 |
 |------|---|
-| **モデル** | Bedrock Claude Sonnet 4.6 (`global.anthropic.claude-sonnet-4-6-v1`) |
+| **モデル** | Amazon Bedrock Claude モデル（v1 実装基準） |
 | **権限** | admin 専用 — `data/config.json` の `adminEmails` |
 | **ステートマシン** | planned → analyzing → plan-ready → approved / cancelled |
 | **実行** | **なし** — bash スクリプトとして export し、人が直接実行 |
@@ -24,7 +29,7 @@ import Screenshot from '@site/src/components/Screenshot';
 | **対応リソース** | KEDA、HPA、Aurora replica/ACU、MSK broker/partition、ASG、EC2、EBS IOPS、ALB |
 
 :::caution Phase 2 の制限
-生成されたスクリプトは**人によるレビュー用**です。AWSops はインフラ変更（KEDA デプロイ、AWS API 呼び出し）を直接実行しません。自動実行 + IAM 拡張 + KEDA 統合は ADR-029 Phase 3 ゲート（Proposed）で別途扱います。
+生成されたスクリプトは**人によるレビュー用**です。AWSops はインフラ変更（KEDA デプロイ、AWS API 呼び出し）を直接実行しません。自動実行・IAM 拡張・KEDA 統合は未承認の提案段階であり、別のゲートの背後で無効のまま維持されます。
 :::
 
 ## ワークフロー
@@ -58,7 +63,7 @@ import Screenshot from '@site/src/components/Screenshot';
 
 1. Reference Event 時点の ±60 分ウィンドウ（デフォルト）で CloudWatch メトリクスを収集 → `MetricsSnapshot`
 2. Steampipe で現在のリソース状態スナップショットを取得
-3. 2 つのデータセットを Bedrock Sonnet 4.6 に送信 → 多段階ウォームアッププランを生成
+3. 2 つのデータセットを Bedrock Claude モデルに送信 → 多段階ウォームアッププランを生成
 4. レスポンス末尾の `PLAN_JSON: { ... }` マーカーをパースして構造化された `ScalingPlan` を抽出
 
 所要時間: 通常 30〜90 秒。
@@ -150,8 +155,6 @@ curl -X DELETE '/awsops/api/event-scaling?id=<eventId>'
 
 ## 参考
 
-- **ADR-010 Phase 1+2** — イベント登録 + AI プラン生成（現在の実装）
-- **ADR-029** — Phase 3 mutating action ゲート (Proposed)
 - `src/lib/event-scaling.ts` — データモデル + JSON 永続化
 - `src/lib/event-scaling-prompts.ts` — Bedrock プロンプト + `PLAN_JSON` マーカーのパース
 - `src/lib/event-scaling-scripts.ts` — リソース別の安全な bash スクリプト生成

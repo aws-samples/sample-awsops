@@ -9,13 +9,15 @@ import AIStreamingFlow from '@site/src/components/diagrams/AIStreamingFlow';
 
 # AI アシスタント
 
+:::note 一部の内容は v1 基準です
+このページの記述の一部（11 段階ルーティング表とルート別ツール数など）は v1 時点のもので、段階的に更新中です。
+現行 v2 の構成（9 つのセクションゲートウェイ、約 160 個のツール、30 個の Lambda）は [AgentCore 概要](./agentcore.md)と[FAQ · AI アシスタント](../faq/ai-assistant.md)を参照してください。
+:::
+
 AI アシスタントは、Amazon Bedrock AgentCore をベースに、自然言語で AWS インフラを分析・管理できる機能です。
 
 <Screenshot src="/screenshots/overview/ai-assistant.png" alt="AI アシスタント" />
 
-## アーキテクチャ
-
-![AI 意図分類フロー](/diagrams/ai-routing.png)
 
 ## 11 段階ルーティング
 
@@ -197,6 +199,10 @@ CloudWatch および CloudTrail の分析に使用されます。
 
 ## マルチルート
 
+:::note オプション機能（既定でオフ）
+マルチルート合成は `multi_route_synthesis_enabled`（既定 `false`）を有効にした場合のみ動作します。無効の場合、各質問は 1 つのセクションにのみルーティングされます。
+:::
+
 1 つの質問が複数のドメインにまたがる場合、最大 3 個のルートに分類されて並列処理されます。
 
 **例:**
@@ -241,12 +247,12 @@ CloudWatch および CloudTrail の分析に使用されます。
 
 | モード | 適用経路 | 方式 |
 |------|----------|------|
-| **Real Streaming** | マルチルート合成 | Bedrock Converse API — トークン単位で即時送信 |
+| **Real Streaming** | マルチルート合成（オプション、既定でオフ） | Bedrock Converse API — トークン単位で即時送信 |
 | **Simulated Streaming** | 単一 Gateway 応答 | 50 文字チャンク + 15ms ディレイ — タイピング効果 |
 | **Direct Streaming** | aws-data（Steampipe+Bedrock） | Bedrock ネイティブストリーミング |
 
 :::info マルチルート合成ストリーミング
-2〜3 個のルートの並列実行結果を合成する際、Bedrock Converse Stream API（`ConverseStreamCommand`）を使用して合成過程をリアルタイムにストリーミングします。ユーザーは合成結果が生成されると同時に画面で確認できます。
+マルチルート合成を有効にした場合（オプション、既定でオフ）、2〜3 個のルートの並列実行結果を合成する際、Bedrock Converse Stream API（`ConverseStreamCommand`）を使用して合成過程をリアルタイムにストリーミングします。ユーザーは合成結果が生成されると同時に画面で確認できます。
 :::
 
 ## ツール使用の表示
@@ -271,6 +277,8 @@ AI: (VPC 一覧の応答)
 ユーザー: "その中で default VPC の詳細情報を教えて"
 AI: (以前のコンテキストを参照して default VPC の詳細を応答)
 ```
+
+`/topology` のサイトフロー表示でドメインのフローが画面にある間は、そのフローが質問と一緒にデータとして（AI への指示ではありません）組み込みエージェントにのみ送られ（カスタムエージェントには送られません）、会話履歴には保存されません。
 
 ### 保存された履歴（AgentCore Memory）
 

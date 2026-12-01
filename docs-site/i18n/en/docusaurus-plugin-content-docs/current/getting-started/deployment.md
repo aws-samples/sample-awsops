@@ -8,6 +8,12 @@ import DeploymentPipeline from '@site/src/components/diagrams/DeploymentPipeline
 
 # Deployment Guide
 
+:::caution Legacy page (v1-era)
+This page describes the v1 deployment (CDK, EC2, `scripts/06*` shell scripts); the gateway, Lambda and tool counts in its tables are v1 values.
+Current v2 deploys with Terraform (`terraform/foundation/`) — see the [repository README Installation section](https://github.com/aws-samples/sample-awsops#installation) and the
+[AgentCore overview](../overview/agentcore.md).
+:::
+
 Complete guide for deploying AWSops to a new AWS account.
 
 <DeploymentPipeline />

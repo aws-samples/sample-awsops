@@ -14,7 +14,7 @@ AgentCore handles tool execution for the [AI Assistant](../overview/assistant), 
 <Screenshot src="/screenshots/overview/agentcore-routing.png" alt="AI Assistant routing badges" />
 
 :::tip Customer-session point
-**8 AWS-domain Gateways + external-obs (external observability) = 9 routed sections** · **160 MCP tools** across the full catalog (the 27 Lambda targets — vendor-hosted mcpServer targets excluded) · **30 Lambda slices** (21 gated on `agentcore_enabled`, 9 on `integrations_enabled`, both off by default) run serverless. The classifier routes each question to 1-3 routes and **calls them in parallel, then synthesizes**. → [Why AWSops](./why-awsops)
+**8 AWS-domain Gateways + external-obs (external observability) = 9 routed sections** · **160 MCP tools** across the full catalog (the 27 Lambda targets — vendor-hosted mcpServer targets excluded) · **30 Lambda slices** (21 gated on `agentcore_enabled`, 9 on `integrations_enabled`, both off by default) run serverless. The classifier routes each question to a section; with opt-in multi-route synthesis (`multi_route_synthesis_enabled`, off by default) it routes to 1-3 routes and **calls them in parallel, then synthesizes**. → [Why AWSops](./why-awsops)
 :::
 
 ## Architecture
@@ -45,7 +45,7 @@ AgentCore handles tool execution for the [AI Assistant](../overview/assistant), 
 | **Engine** | Strands Agent Framework |
 | **Container** | Docker arm64 (stored in ECR, via `make agentcore`) |
 | **Execution Environment** | AgentCore managed service (Bedrock AgentCore Runtime) |
-| **Model** | Claude Haiku 4.5 (ADR-038 routing classifier) / **the Runtime itself only ever runs Sonnet 4.6** (hardcoded in `agent/agent.py`). Opus 4.8 isn't used by the Runtime — it's an optional Deep-tier choice in the separate **AI Diagnosis (async worker)** feature |
+| **Model** | Chat Runtime defaults to **GPT-6 Luna**, and the Terraform variable `agentcore_chat_model_id` rolls it back to Claude Sonnet 5.5 (the applied value is written on every provisioning run). Explore query generation uses GPT-6.1 Terra → Claude Sonnet 5.5 fallback; AI Diagnosis uses Sonnet 5.5 / optional Deep-tier Opus 5.5, and routing/help uses Haiku 5.5 |
 
 ### Status
 
@@ -116,14 +116,14 @@ Provides IAM and security analysis tools. (Deployed in P1f.)
 
 ### Monitoring Gateway (36 tools)
 
-Provides CloudWatch and CloudTrail (AWS-native), plus OpenSearch and the Loki/Tempo/Mimir observability stack (Prometheus and ClickHouse are owned by External-Obs — ADR-004).
+Provides CloudWatch and CloudTrail (AWS-native), plus OpenSearch and the Loki/Tempo/Mimir observability stack (Prometheus and ClickHouse are owned by External-Obs).
 
 | Category | Tools |
 |----------|-------|
 | **cloudwatch-mcp** (11) | Metrics/alarms/log-insights queries |
 | **cloudtrail-mcp** (5) | `lookup_events`, `list_event_data_stores`, `lake_query`, `get_query_status`, `get_query_results` |
 | **opensearch-mcp** (4) | OpenSearch domain/index queries |
-| **loki-mcp / tempo-mcp / mimir-mcp** (loki 5 · tempo 5 · mimir 6, `integrations_enabled`) | LogQL/TraceQL queries — Loki/Tempo/Mimir stay on this Gateway (ADR-004; Prometheus·ClickHouse moved to External-Obs) |
+| **loki-mcp / tempo-mcp / mimir-mcp** (loki 5 · tempo 5 · mimir 6, `integrations_enabled`) | LogQL/TraceQL queries — Loki/Tempo/Mimir stay on this Gateway (Prometheus·ClickHouse moved to External-Obs) |
 
 ### Cost Gateway (14 tools)
 
@@ -146,7 +146,7 @@ Provides AWS documentation search, operations helpers, and inventory query tools
 
 ### External-Obs (13 tools, routing key: `observability`)
 
-The 9th routed section, hosting external-observability/integration connectors (ADR-004, amended 2026-06-24). The catalog defines `notion-mcp` (3 tools) here, gated on `integrations_enabled` (off by default). The Prometheus (6 tools) and ClickHouse (4 tools) connector targets also live on this section (`catalog.py` — `prometheus-mcp-target`/`clickhouse-mcp-target` with gateway=external-obs).
+The 9th routed section, hosting external-observability/integration connectors. The catalog defines `notion-mcp` (3 tools) here, gated on `integrations_enabled` (off by default). The Prometheus (6 tools) and ClickHouse (4 tools) connector targets also live on this section (`catalog.py` — `prometheus-mcp-target`/`clickhouse-mcp-target` with gateway=external-obs).
 
 ## Code Interpreter
 
@@ -171,7 +171,7 @@ Provides a sandbox environment for Python code execution.
 Instead of v1's separate "AgentCore" dashboard page (call statistics, config lookup), v2 shows routing information inline **inside the [AI Assistant](../overview/assistant) chat screen**.
 
 - Each answer shows a **badge** for which section (Gateway) handled it.
-- Answers synthesized from multiple domains in parallel show **"via" chips**, one per contributing Gateway (e.g. `multi:network+data`).
+- With opt-in multi-route synthesis on (`multi_route_synthesis_enabled`, off by default), answers synthesized from multiple domains in parallel show **"via" chips**, one per contributing Gateway (e.g. `multi:network+data`).
 - Up to two **alternate-route chips** let you re-ask via a different route.
 - The chat rail lists recent conversation threads (no full-text search yet).
 
@@ -186,7 +186,7 @@ The AgentCore Runtime ARN, Memory ID, and similar config values live **only in S
 | **Conversation history retention** | Maximum 365 days |
 | **AgentCore response** | Returns final text only (tool inference streamed with a typing effect) |
 | **Tool activation flags** | The 30 slices are gated on `agentcore_enabled` (21) / `integrations_enabled` (9) — the live environment has the fleet fully deployed (2026-08-02); new installs default to off |
-| **Vendor mcpServer targets** | For external-obs's vendor-hosted mcpServer targets (Datadog · Dynatrace · New Relic), `capability=read` is not enforced at the protocol level (ADR-017) — the read-only guarantee applies to Lambda targets; unset endpoints SKIP. At runtime a fail-closed tool allowlist (`OFFICIAL_MCP_TOOL_ALLOWLIST_JSON` — only catalog-transcribed read tools pass, `agent/agent.py`) compensates |
+| **Vendor mcpServer targets** | For external-obs's vendor-hosted mcpServer targets (Datadog · Dynatrace · New Relic), `capability=read` is not enforced at the protocol level — the read-only guarantee applies to Lambda targets; unset endpoints SKIP. At runtime a fail-closed tool allowlist (`OFFICIAL_MCP_TOOL_ALLOWLIST_JSON` — only catalog-transcribed read tools pass, `agent/agent.py`) compensates |
 
 ## Next Steps
 

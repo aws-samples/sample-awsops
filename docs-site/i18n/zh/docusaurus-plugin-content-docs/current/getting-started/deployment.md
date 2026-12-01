@@ -8,6 +8,12 @@ import DeploymentPipeline from '@site/src/components/diagrams/DeploymentPipeline
 
 # 部署指南
 
+:::caution 旧版页面（基于 v1）
+本页面基于 v1 的部署流程（CDK、EC2、`scripts/06*` shell 脚本）编写，表中的 Gateway、Lambda 与工具数量也是 v1 的数值。
+当前 v2 使用 Terraform（`terraform/foundation/`）部署 — 请参见[仓库 README 的 Installation](https://github.com/aws-samples/sample-awsops#installation)与
+[AgentCore 概览](../overview/agentcore.md)。
+:::
+
 介绍将 AWSops 部署到新 AWS 账户的完整流程。
 
 <DeploymentPipeline />

@@ -13,18 +13,19 @@ interface Route {
 }
 
 // v2: 9 routed sections (8 AWS-domain gateways + external-obs, chat key "observability").
-// Tool counts from the full catalog (scripts/v2/agentcore/catalog.py) — actual activation is
+// Tool counts are the Lambda TARGETS in scripts/v2/agentcore/catalog.py (160; vendor-hosted mcpServer
+// presets excluded); the 30 Lambdas are terraform/foundation/ai.tf local.agent_lambdas. Activation is
 // staged behind agentcore_enabled/integrations_enabled (P3).
 const ROUTES: Route[] = [
-  { priority: 1, name: 'network', color: THEME.cyan, target: 'Network Gateway', tools: 16, toolList: ['Reachability Analyzer', 'Flow Logs', 'TGW', 'VPN', 'Network Firewall', 'ENI lookup'] },
-  { priority: 2, name: 'container', color: THEME.green, target: 'Container Gateway', tools: 12, toolList: ['EKS Clusters', 'ECS Services', 'Fargate', 'CloudWatch Container Insights'] },
-  { priority: 3, name: 'data', color: THEME.purple, target: 'Data Gateway', tools: 28, toolList: ['DynamoDB', 'RDS/Aurora', 'ElastiCache', 'MSK', 'ClickHouse'] },
+  { priority: 1, name: 'network', color: THEME.cyan, target: 'Network Gateway', tools: 17, toolList: ['Static reachability check', 'Flow Logs', 'TGW', 'VPN', 'Network Firewall', 'ENI lookup'] },
+  { priority: 2, name: 'container', color: THEME.green, target: 'Container Gateway', tools: 19, toolList: ['EKS Clusters', 'ECS Services', 'Istio mesh'] },
+  { priority: 3, name: 'data', color: THEME.purple, target: 'Data Gateway', tools: 24, toolList: ['DynamoDB', 'RDS/Aurora', 'ElastiCache', 'MSK'] },
   { priority: 4, name: 'security', color: THEME.red, target: 'Security Gateway', tools: 14, toolList: ['IAM users/roles/policies', 'Policy simulation', 'Account security summary'] },
   { priority: 5, name: 'cost', color: THEME.orange, target: 'Cost Gateway', tools: 14, toolList: ['Cost Explorer', 'Budgets', 'Forecast', 'Compute Optimizer', 'RI/SP recommendations'] },
-  { priority: 6, name: 'monitoring', color: THEME.cyan, target: 'Monitoring Gateway', tools: 40, toolList: ['CloudWatch Metrics/Logs', 'CloudTrail', 'OpenSearch', 'Prometheus', 'Loki', 'Tempo', 'Mimir'] },
+  { priority: 6, name: 'monitoring', color: THEME.cyan, target: 'Monitoring Gateway', tools: 36, toolList: ['CloudWatch Metrics/Logs', 'CloudTrail', 'OpenSearch', 'Loki', 'Tempo', 'Mimir'] },
   { priority: 7, name: 'iac', color: THEME.purple, target: 'IaC Gateway', tools: 12, toolList: ['CloudFormation', 'CDK docs', 'Terraform AWS/AWSCC providers'] },
-  { priority: 8, name: 'ops', color: THEME.muted, target: 'Ops Gateway', tools: 5, toolList: ['AWS documentation search/read'] },
-  { priority: 9, name: 'observability', color: THEME.green, target: 'External-Obs', tools: 3, toolList: ['Notion (external integrations)'] },
+  { priority: 8, name: 'ops', color: THEME.muted, target: 'Ops Gateway', tools: 11, toolList: ['AWS documentation search/read', 'CLI suggestions', 'Aurora inventory/topology reader'] },
+  { priority: 9, name: 'observability', color: THEME.green, target: 'External-Obs', tools: 13, toolList: ['Prometheus', 'ClickHouse', 'Notion'] },
 ];
 
 const CANVAS_HEIGHT = 550;
@@ -140,7 +141,7 @@ export default function AgentCoreFlow(): React.ReactElement {
     const routerBoxX = centerX - routerBoxW / 2;
     drawBox(routerBoxX, routerBoxY, routerBoxW, routerBoxH, THEME.purple);
     drawText('AI Router', centerX, routerBoxY + 20 * scale, THEME.text, 14);
-    drawText(`${ROUTES.length}-Section Routing (Haiku 4.5, ADR-038)`, centerX, routerBoxY + 42 * scale, THEME.muted, 10);
+    drawText(`${ROUTES.length}-Section Routing (Haiku-class)`, centerX, routerBoxY + 42 * scale, THEME.muted, 10);
 
     // Arrows: Router -> Routes (fan out)
     for (let i = 0; i < ROUTES.length; i++) {
@@ -198,7 +199,7 @@ export default function AgentCoreFlow(): React.ReactElement {
     const runtimeX = centerX - runtimeW / 2;
     drawBox(runtimeX, runtimeY, runtimeW, runtimeH, THEME.green);
     drawText('AgentCore Runtime', centerX, runtimeY + 25 * scale, THEME.text, 16);
-    drawText('Strands Agent Framework + Claude Sonnet 4.6', centerX, runtimeY + 50 * scale, THEME.muted, 11);
+    drawText('Strands Agent Framework + GPT-6 Luna', centerX, runtimeY + 50 * scale, THEME.muted, 11);
 
     // Stats badges
     const badge1X = centerX - 80 * scale;
@@ -208,12 +209,12 @@ export default function AgentCoreFlow(): React.ReactElement {
     ctx.fillStyle = THEME.cyan + '33';
     roundRect(ctx, badge1X - 50 * scale, badgeY - 10 * scale, 100 * scale, 20 * scale, 4 * scale);
     ctx.fill();
-    drawText('144 MCP Tools', badge1X, badgeY, THEME.cyan, 10);
+    drawText('160 MCP Tools', badge1X, badgeY, THEME.cyan, 10);
 
     ctx.fillStyle = THEME.orange + '33';
     roundRect(ctx, badge2X - 50 * scale, badgeY - 10 * scale, 100 * scale, 20 * scale, 4 * scale);
     ctx.fill();
-    drawText('23 Lambda', badge2X, badgeY, THEME.orange, 10);
+    drawText('30 Lambda', badge2X, badgeY, THEME.orange, 10);
 
     // 5. Draw particle
     const particleRadius = 6 * scale;
