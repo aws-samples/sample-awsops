@@ -233,3 +233,42 @@ def test_cap_list_api_pagination_marks_total_as_lower_bound():
 
 def test_cap_list_tolerates_none():
     assert ca.cap_list(None, 5) == ([], {"returned": 0, "total": 0, "truncated": False})
+
+
+# ── resolve_region: validated per-call region, home-region default ──────────────────────────────
+@pytest.fixture
+def _region_env(monkeypatch):
+    monkeypatch.delenv("AWSOPS_ALLOWED_REGIONS", raising=False)
+    monkeypatch.setenv("AWS_REGION", "ap-northeast-2")
+
+
+def test_resolve_region_default_and_valid(_region_env):
+    assert ca.resolve_region({}) == "ap-northeast-2"
+    assert ca.resolve_region({"region": "us-east-2"}) == "us-east-2"
+    assert ca.resolve_region({"region": "us-gov-west-1"}) == "us-gov-west-1"
+
+
+def test_resolve_region_explicit_default_wins_over_env(_region_env):
+    assert ca.resolve_region({}, default="eu-west-1") == "eu-west-1"
+
+
+def test_resolve_region_without_env_keeps_legacy_home(monkeypatch):
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.delenv("AWSOPS_ALLOWED_REGIONS", raising=False)
+    assert ca.resolve_region({}) == "ap-northeast-2"
+    assert ca.resolve_region(None) == "ap-northeast-2"  # non-dict args → default
+
+
+@pytest.mark.parametrize("bad", ["US-EAST-1", "us-east", "../x", "", 7, None, " us-east-1", "us-east-1\n"])
+def test_resolve_region_rejects_bad_format(_region_env, bad):
+    with pytest.raises(ValueError, match="invalid_region"):
+        ca.resolve_region({"region": bad})
+
+
+def test_resolve_region_allowlist(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "ap-northeast-2")
+    monkeypatch.setenv("AWSOPS_ALLOWED_REGIONS", "ap-northeast-2, us-east-1")
+    with pytest.raises(ValueError, match="region_not_allowed"):
+        ca.resolve_region({"region": "eu-west-1"})
+    assert ca.resolve_region({"region": "us-east-1"}) == "us-east-1"
+    assert ca.resolve_region({}) == "ap-northeast-2"  # the default is not re-checked against the list

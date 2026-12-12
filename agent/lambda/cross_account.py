@@ -174,3 +174,28 @@ def cap_list(items, limit, more_pages=False):
     if more_pages:
         meta["more_pages"] = True
     return kept, meta
+
+
+_REGION_PATTERN = re.compile(r'[a-z]{2}(-[a-z]+)+-\d+')
+_LEGACY_HOME_REGION = 'ap-northeast-2'
+
+
+def resolve_region(args, default=None):
+    """The AWS region a tool call targets, validated; never a silent fallback.
+
+    A missing ``region`` key (or non-dict ``args``) returns ``default``, else env ``AWS_REGION``
+    (the deployment home region, which Lambda always sets), else the legacy home region. A present
+    ``region`` must be a string in AWS region-code form, else ``ValueError("invalid_region")``.
+    When env ``AWSOPS_ALLOWED_REGIONS`` (comma list) is set, a requested region outside it raises
+    ``ValueError("region_not_allowed")``. Callers turn either error into a 400.
+    """
+    home = default or os.environ.get('AWS_REGION') or _LEGACY_HOME_REGION
+    if not isinstance(args, dict) or 'region' not in args:
+        return home
+    region = args['region']
+    if not isinstance(region, str) or not _REGION_PATTERN.fullmatch(region):
+        raise ValueError('invalid_region')
+    allowed = {r.strip() for r in os.environ.get('AWSOPS_ALLOWED_REGIONS', '').split(',') if r.strip()}
+    if allowed and region not in allowed:
+        raise ValueError('region_not_allowed')
+    return region

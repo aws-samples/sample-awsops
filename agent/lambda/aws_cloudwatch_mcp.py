@@ -6,7 +6,7 @@ import json
 import math
 import time
 from datetime import datetime, timedelta, timezone
-from cross_account import cap_list, get_client, get_role_arn, resolve_tool_name
+from cross_account import cap_list, get_client, get_role_arn, resolve_region, resolve_tool_name
 
 
 METRIC_STATISTICS = {"Average", "Minimum", "Maximum", "Sum", "SampleCount", "p50", "p90", "p95", "p99"}
@@ -83,7 +83,10 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop('target_account_id', None)
     role_arn = get_role_arn(target_account_id) if target_account_id else None
-    region = args.get("region", "ap-northeast-2")
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return err(str(e))
 
     # Auto-detect tool from parameters if not specified / tool_name 미지정 시 파라미터로 도구 자동 감지
     if not t:

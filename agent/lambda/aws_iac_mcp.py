@@ -6,7 +6,7 @@ import json
 import urllib.request
 import re
 import html
-from cross_account import get_client, get_role_arn, resolve_tool_name
+from cross_account import get_client, get_role_arn, resolve_region, resolve_tool_name
 
 
 # Static content tools / 정적 콘텐츠 도구
@@ -203,7 +203,11 @@ def lambda_handler(event, context):
 
     # Tool handler: validate CloudFormation template / 도구 핸들러: CloudFormation 템플릿 검증
     if tool_name == "validate_cloudformation_template":
-        result = validate_cfn_template(args.get("template_content", ""), args.get("region", "ap-northeast-2"), role_arn)
+        try:
+            region = resolve_region(args)
+        except ValueError as e:
+            return {"statusCode": 400, "body": json.dumps({"error": str(e)})}
+        result = validate_cfn_template(args.get("template_content", ""), region, role_arn)
         return {"statusCode": 200, "body": json.dumps(result, default=str)}
 
     # Tool handler: check template compliance / 도구 핸들러: 템플릿 규정 준수 확인
@@ -217,12 +221,16 @@ def lambda_handler(event, context):
             issues.append({"severity": "HIGH", "rule": "no-public-access", "message": "PubliclyAccessible is true"})
         if "Encrypted" not in tmpl and ("AWS::RDS" in tmpl or "AWS::EBS" in tmpl):
             issues.append({"severity": "MEDIUM", "rule": "encryption-required", "message": "Encryption not explicitly enabled"})
-        validation = validate_cfn_template(tmpl, 'ap-northeast-2', role_arn)
+        validation = validate_cfn_template(tmpl, resolve_region({}), role_arn)  # home region (not region-aware)
         return {"statusCode": 200, "body": json.dumps({"validation": validation, "compliance_issues": issues}, default=str)}
 
     # Tool handler: troubleshoot deployment failures / 도구 핸들러: 배포 실패 문제 해결
     elif tool_name == "troubleshoot_cloudformation_deployment":
-        result = troubleshoot_cfn_deployment(args.get("stack_name", ""), args.get("region", "ap-northeast-2"), role_arn)
+        try:
+            region = resolve_region(args)
+        except ValueError as e:
+            return {"statusCode": 400, "body": json.dumps({"error": str(e)})}
+        result = troubleshoot_cfn_deployment(args.get("stack_name", ""), region, role_arn)
         return {"statusCode": 200, "body": json.dumps(result, default=str)}
 
     # Tool handler: pre-deploy validation instructions / 도구 핸들러: 배포 전 검증 안내

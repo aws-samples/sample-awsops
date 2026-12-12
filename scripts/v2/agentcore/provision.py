@@ -203,6 +203,24 @@ def _inject_account(tools):
     return out
 
 
+REGION_PROPERTY = {
+    "type": "string",
+    "description": "AWS region code, e.g. us-east-1. Omit for the home region. Call once per region to cover several regions.",
+}
+
+
+def _inject_scope(lambda_key, tools):
+    """_inject_account (target_account_id on every tool, unchanged), plus the optional `region`
+    property on exactly the tools catalog.REGION_AWARE_TOOLS lists for this lambda_key. Adding
+    the property changes tool_fingerprint, so a deployed target picks it up as schema drift."""
+    out = _inject_account(tools)
+    aware = catalog.REGION_AWARE_TOOLS.get(lambda_key, frozenset())
+    for t in out:
+        if t.get("name") in aware:
+            t["inputSchema"]["properties"].setdefault("region", copy.deepcopy(REGION_PROPERTY))
+    return out
+
+
 def tool_fingerprint(tools):
     """Stable serialization of the tool fields THIS code manages (name + description +
     inputSchema), for drift detection.
@@ -253,7 +271,7 @@ def ensure_targets(ctrl, ac, gw_ids, skip_names=frozenset()):
             # in the tf output. That is expected, not an error — SKIP so `make agentcore` exits 0.
             log(f"target:{tname}", "SKIP", f"lambda {spec['lambda_key']} not in tf output (flag off?)")
             continue
-        tools = _inject_account(spec["tools"])
+        tools = _inject_scope(spec["lambda_key"], spec["tools"])
         cfg = {"mcp": {"lambda": {"lambdaArn": lambda_arn, "toolSchema": {"inlinePayload": tools}}}}
         creds = [{"credentialProviderType": "GATEWAY_IAM_ROLE"}]
         try:

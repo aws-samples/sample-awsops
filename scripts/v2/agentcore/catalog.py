@@ -11,7 +11,8 @@ TARGETS: the representative read-only slice proving every provisioner code path:
   - iam-mcp (14 tools, cross-account, largest schema) -> security gateway
   - flow-monitor (1 tool, single-tool, proves for_each>=2) -> network gateway
 Schemas are copied verbatim from agent/lambda/create_targets.py. provision.py injects
-target_account_id into every tool inputSchema (cross-account), exactly like v1.
+target_account_id into every tool inputSchema (cross-account), exactly like v1, and a `region`
+property into the tools listed in REGION_AWARE_TOOLS.
 """
 
 # short-key -> domain. provision.py builds the gateway name 'awsops-v2-<key>-gateway'.
@@ -455,6 +456,58 @@ TARGETS = {
             {"name": "mimir_metric_meta", "description": "Per-metric type (metadata) + label names + tri-state exists (true/false/null=unknown on backend failure or spent time budget) for the given metrics (read-only)", "inputSchema": {"type": "object", "properties": {"metrics": {"type": "array", "items": {"type": "string"}, "description": "Metric names (max 12)"}}, "required": ["metrics"]}},
         ],
     },
+}
+
+# lambda_key -> the tools whose every AWS client is built in the validated `region` argument
+# (cross_account.resolve_region). provision.py advertises `region` on exactly these tools.
+# The capability is per tool, not per module: a static/guidance branch, or one pinned to the
+# deployment region, must stay out, or the model would get a silent wrong-region answer.
+# agent/lambda/test_region_capability.py invokes every listed tool and checks each client.
+# Left out on purpose: network get_path_trace_methodology, cloudwatch get_recommended_metric_alarms,
+# dynamodb data-modeling/cost, msk/valkey best-practices (static); rds execute_sql (foundation
+# cluster in the deployment region); iac compliance (pinned) and documentation tools.
+REGION_AWARE_TOOLS = {
+    "flow-monitor": frozenset({"query_flow_logs"}),
+    "reachability-read": frozenset({"check_reachability"}),
+    # The EKS cluster's region: used for describe_cluster and the presigned STS cluster token.
+    "istio-read": frozenset({
+        "mesh_overview", "list_virtual_services", "list_destination_rules", "list_istio_gateways",
+        "list_service_entries", "list_authorization_policies", "list_peer_authentications",
+    }),
+    "network-mcp": frozenset({
+        "find_ip_address", "get_eni_details", "list_vpcs", "get_vpc_network_details",
+        "get_vpc_flow_logs", "describe_network", "list_transit_gateways", "get_tgw_details",
+        "get_tgw_routes", "get_all_tgw_routes", "list_tgw_peerings", "list_vpn_connections",
+        "list_network_firewalls", "get_firewall_rules",
+    }),
+    "rds-mcp": frozenset({
+        "list_db_instances", "list_db_clusters", "describe_db_instance", "describe_db_cluster",
+        "list_snapshots",
+    }),
+    "dynamodb-mcp": frozenset({"list_tables", "describe_table", "query_table", "get_item"}),
+    "msk-mcp": frozenset({
+        "list_clusters", "get_cluster_info", "get_configuration_info", "get_bootstrap_brokers",
+        "list_nodes",
+    }),
+    "valkey-mcp": frozenset({
+        "list_cache_clusters", "describe_cache_cluster", "list_replication_groups",
+        "describe_replication_group", "list_serverless_caches",
+    }),
+    "cloudwatch-mcp": frozenset({
+        "get_metric_data", "get_metric_metadata", "analyze_metric", "get_active_alarms",
+        "get_alarm_history", "describe_log_groups", "analyze_log_group",
+        "execute_log_insights_query", "get_logs_insight_query_results", "cancel_logs_insight_query",
+    }),
+    "cloudtrail-mcp": frozenset({
+        "lookup_events", "list_event_data_stores", "lake_query", "get_query_status",
+        "get_query_results",
+    }),
+    "iac-mcp": frozenset({"validate_cloudformation_template", "troubleshoot_cloudformation_deployment"}),
+    # opensearch_schema calls ListDomainNames/DescribeDomain and SigV4-signs in the region, so it
+    # is region-aware too.
+    "opensearch-mcp": frozenset({
+        "opensearch_schema", "list_opensearch_domains", "search_opensearch_logs", "opensearch_indices",
+    }),
 }
 
 # ADR-017 (amended 2026-08-05) — curated official-vendor MCP servers, registered as remote
