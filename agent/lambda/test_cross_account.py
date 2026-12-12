@@ -272,3 +272,34 @@ def test_resolve_region_allowlist(monkeypatch):
         ca.resolve_region({"region": "eu-west-1"})
     assert ca.resolve_region({"region": "us-east-1"}) == "us-east-1"
     assert ca.resolve_region({}) == "ap-northeast-2"  # the default is not re-checked against the list
+
+
+# ── unassessed_reason / scan_deadline: fixed reason codes and a Lambda-aware scan budget ────────
+class _CodedError(Exception):
+    def __init__(self, code):
+        super().__init__("provider detail that must not leak")
+        self.response = {"Error": {"Code": code, "Message": "provider detail"}}
+
+
+@pytest.mark.parametrize("code,reason", [
+    ("AccessDeniedException", "access_denied"), ("AccessDenied", "access_denied"),
+    ("UnauthorizedOperation", "access_denied"), ("OptInRequired", "opt_in_required"),
+    ("ThrottlingException", "error"),
+])
+def test_unassessed_reason_maps_error_codes(code, reason):
+    assert ca.unassessed_reason(_CodedError(code)) == reason
+
+
+def test_unassessed_reason_without_a_code_is_error():
+    assert ca.unassessed_reason(RuntimeError("boom")) == "error"
+
+
+def test_scan_deadline_uses_lambda_remaining_time(monkeypatch):
+    monkeypatch.setattr(ca.time, "monotonic", lambda: 100.0)
+
+    class Ctx:
+        def get_remaining_time_in_millis(self):
+            return 30_000
+
+    assert ca.scan_deadline(Ctx(), reserve_ms=8_000) == pytest.approx(122.0)
+    assert ca.scan_deadline(None, fallback_ms=45_000) == pytest.approx(145.0)

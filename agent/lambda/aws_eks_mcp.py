@@ -6,7 +6,69 @@ AWS EKS MCP Lambda - EKS 클러스터 관리, K8s 리소스, CloudWatch, IAM
 # AgentCore Gateway MCP를 통해 9개 이상의 EKS 운영 도구를 제공합니다.
 """
 import json
-from cross_account import cap_list, get_client, get_role_arn, resolve_tool_name
+import time
+from cross_account import (cap_list, get_client, get_role_arn, resolve_region, resolve_tool_name,
+                           scan_deadline, unassessed_reason)
+
+CLUSTER_LIMIT = 50     # clusters described by list_eks_clusters
+NODEGROUP_LIMIT = 30   # nodegroups described per cluster
+
+
+def _nodegroups(eks, cluster):
+    """(rows, truncated) for one cluster's managed nodegroups. Raises on a read failure so the
+    caller can mark the cluster's nodegroups unknown instead of reporting an empty list."""
+    names, token = [], None
+    while True:
+        resp = eks.list_nodegroups(clusterName=cluster, **({"nextToken": token} if token else {}))
+        names.extend(resp.get('nodegroups', []))
+        token = resp.get('nextToken')
+        if not token or len(names) > NODEGROUP_LIMIT:
+            break
+    kept, meta = cap_list(names, NODEGROUP_LIMIT, bool(token))
+    rows = []
+    for name in kept:
+        ng = eks.describe_nodegroup(clusterName=cluster, nodegroupName=name).get('nodegroup', {})
+        rows.append({"name": ng.get('nodegroupName', name), "status": ng.get('status'),
+                     "desired": (ng.get('scalingConfig') or {}).get('desiredSize'),
+                     "health_issue_codes": [i.get('code') for i in (ng.get('health') or {}).get('issues', [])]})
+    return rows, meta["truncated"]
+
+
+def list_clusters(eks, region, context=None):
+    """Every EKS cluster in the region (up to CLUSTER_LIMIT) with status, version and nodegroup
+    health. A cluster or nodegroup read that fails, or is not reached before the deadline, is
+    marked unassessed with a fixed reason; it is never reported as healthy or empty."""
+    deadline = scan_deadline(context)
+    resp = eks.list_clusters()
+    kept, meta = cap_list(resp.get('clusters', []), CLUSTER_LIMIT, bool(resp.get('nextToken')))
+    details, incomplete = [], False
+    for c in kept:
+        if time.monotonic() >= deadline:
+            details.append({'name': c, 'unassessed': 'deadline'})
+            incomplete = True
+            continue
+        try:
+            d = eks.describe_cluster(name=c)['cluster']
+        except Exception as e:  # noqa: BLE001 — one unreadable cluster must not hide the others
+            details.append({'name': c, 'unassessed': unassessed_reason(e)})
+            incomplete = True
+            continue
+        row = {'name': c, 'status': d.get('status'), 'version': d.get('version'),
+               'endpoint': (d.get('endpoint') or '')[:60], 'platformVersion': d.get('platformVersion', '')}
+        try:
+            row['nodegroups'], ng_truncated = _nodegroups(eks, c)
+            if ng_truncated:
+                row['nodegroups_truncated'] = True
+                incomplete = True
+        except Exception as e:  # noqa: BLE001
+            row['nodegroups'] = None
+            row['nodegroups_unassessed'] = unassessed_reason(e)
+            incomplete = True
+        details.append(row)
+    body = {**meta, "region": region, "clusters": details}
+    if incomplete:
+        body.update(truncated=True, details_incomplete=True)
+    return body
 
 
 def lambda_handler(event, context):
@@ -16,6 +78,10 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop('target_account_id', None)
     role_arn = get_role_arn(target_account_id) if target_account_id else None
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return {"statusCode": 400, "body": json.dumps({"error": str(e)})}
 
     # Auto-detect tool from parameters if tool_name not provided / tool_name이 없으면 파라미터로 도구를 자동 감지
     if not t:
@@ -44,20 +110,12 @@ def lambda_handler(event, context):
     try:
         # List all EKS clusters with status and version / 모든 EKS 클러스터를 상태 및 버전과 함께 목록 조회
         if t == "list_eks_clusters":
-            eks = get_client('eks', 'ap-northeast-2', role_arn)
-            resp = eks.list_clusters()
-            kept, meta = cap_list(resp.get('clusters', []), 10, bool(resp.get('nextToken')))
-            details = []
-            for c in kept:
-                d = eks.describe_cluster(name=c)['cluster']
-                details.append({'name': c, 'status': d['status'], 'version': d['version'],
-                    'endpoint': d.get('endpoint', '')[:60], 'platformVersion': d.get('platformVersion', '')})
-            return {"statusCode": 200, "body": json.dumps(
-                {**meta, "region": "ap-northeast-2", "clusters": details}, default=str)}
+            eks = get_client('eks', region, role_arn)
+            return {"statusCode": 200, "body": json.dumps(list_clusters(eks, region, context), default=str)}
 
         # Get EKS cluster VPC/network configuration / EKS 클러스터 VPC/네트워크 구성 조회
         elif t == "get_eks_vpc_config":
-            eks = get_client('eks', 'ap-northeast-2', role_arn)
+            eks = get_client('eks', region, role_arn)
             # Describe cluster to extract VPC config / 클러스터 조회하여 VPC 설정 추출
             cluster = eks.describe_cluster(name=args['cluster_name'])['cluster']
             vpc = cluster.get('resourcesVpcConfig', {})
@@ -72,7 +130,7 @@ def lambda_handler(event, context):
 
         # Get EKS cluster insights (upgrade, security recommendations) / EKS 클러스터 인사이트 조회 (업그레이드, 보안 권장사항)
         elif t == "get_eks_insights":
-            eks = get_client('eks', 'ap-northeast-2', role_arn)
+            eks = get_client('eks', region, role_arn)
             cn = args['cluster_name']
             if args.get('insight_id'):
                 resp = eks.describe_insight(clusterName=cn, id=args['insight_id'])
@@ -87,8 +145,8 @@ def lambda_handler(event, context):
         elif t == "list_k8s_resources":
             return {"statusCode": 200, "body": json.dumps({
                 "message": "K8s resource listing requires kubectl/API access on EC2.",
-                "suggestion": "Use SSM: aws ssm send-command --parameters 'commands=[\"kubectl get {} -n {} --context arn:aws:eks:ap-northeast-2:<account-id>:cluster/{}\"]'".format(
-                    args.get('kind', 'pods'), args.get('namespace', 'default'), args.get('cluster_name', ''))})}
+                "suggestion": "Use SSM: aws ssm send-command --parameters 'commands=[\"kubectl get {} -n {} --context arn:aws:eks:{}:<account-id>:cluster/{}\"]'".format(
+                    args.get('kind', 'pods'), args.get('namespace', 'default'), region, args.get('cluster_name', ''))})}
 
         # Get pod logs (requires kubectl on EC2) / 파드 로그 조회 (EC2에서 kubectl 필요)
         elif t == "get_pod_logs":
@@ -108,7 +166,7 @@ def lambda_handler(event, context):
         # Get CloudWatch logs for EKS (application, host, performance, control-plane)
         # EKS CloudWatch 로그 조회 (애플리케이션, 호스트, 성능, 컨트롤 플레인)
         elif t == "get_cloudwatch_logs":
-            logs = get_client('logs', 'ap-northeast-2', role_arn)
+            logs = get_client('logs', region, role_arn)
             cn = args['cluster_name']
             log_type = args.get('log_type', 'application')
             # Map log type to CloudWatch log group name / 로그 유형을 CloudWatch 로그 그룹 이름으로 매핑
@@ -136,7 +194,7 @@ def lambda_handler(event, context):
 
         # Get CloudWatch metrics for EKS Container Insights / EKS Container Insights CloudWatch 메트릭 조회
         elif t == "get_cloudwatch_metrics":
-            cw = get_client('cloudwatch', 'ap-northeast-2', role_arn)
+            cw = get_client('cloudwatch', region, role_arn)
             import time, datetime
             minutes = args.get('minutes', 60)
             end = datetime.datetime.utcnow()

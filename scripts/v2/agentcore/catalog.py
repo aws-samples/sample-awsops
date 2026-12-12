@@ -174,7 +174,7 @@ TARGETS = {
         "lambda_key": "ecs-mcp",
         "description": "ECS cluster/service/task management, troubleshooting",
         "tools": [
-            {"name": "ecs_resource_management", "description": "ECS resources (7 operations)", "inputSchema": {"type": "object", "properties": {"operation": _p("string", "list_clusters/list_services/list_tasks/describe_service/list_task_definitions/describe_task_definition/list_ecr_repositories")}, "required": ["operation"]}},
+            {"name": "ecs_resource_management", "description": "ECS resources (7 operations). list_services without cluster scans every cluster in the region and returns the unhealthy services", "inputSchema": {"type": "object", "properties": {"operation": _p("string", "list_clusters/list_services/list_tasks/describe_service/list_task_definitions/describe_task_definition/list_ecr_repositories"), "cluster": _p("string", "Cluster name or ARN (omit with list_services to scan every cluster)")}, "required": ["operation"]}},
             {"name": "ecs_troubleshooting_tool", "description": "ECS troubleshooting (6 actions)", "inputSchema": {"type": "object", "properties": {"action": _p("string", "Action"), "cluster": _p("string", "Cluster"), "service": _p("string", "Service")}, "required": ["action"]}},
             {"name": "wait_for_service_ready", "description": "Check service readiness", "inputSchema": {"type": "object", "properties": {"cluster": _p("string", "Cluster"), "service_name": _p("string", "Service")}, "required": ["cluster", "service_name"]}},
         ],
@@ -502,6 +502,12 @@ REGION_AWARE_TOOLS = {
         "lookup_events", "list_event_data_stores", "lake_query", "get_query_status",
         "get_query_results",
     }),
+    # The static EKS guidance tools and get_policies_for_role (IAM is global) stay out.
+    "eks-mcp": frozenset({
+        "list_eks_clusters", "get_eks_vpc_config", "get_eks_insights", "get_cloudwatch_logs",
+        "get_cloudwatch_metrics",
+    }),
+    "ecs-mcp": frozenset({"ecs_resource_management", "ecs_troubleshooting_tool", "wait_for_service_ready"}),
     "iac-mcp": frozenset({"validate_cloudformation_template", "troubleshoot_cloudformation_deployment"}),
     # opensearch_schema calls ListDomainNames/DescribeDomain and SigV4-signs in the region, so it
     # is region-aware too.

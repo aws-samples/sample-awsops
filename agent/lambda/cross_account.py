@@ -199,3 +199,40 @@ def resolve_region(args, default=None):
     if allowed and region not in allowed:
         raise ValueError('region_not_allowed')
     return region
+
+
+_ACCESS_DENIED_CODES = {'AccessDenied', 'AccessDeniedException', 'UnauthorizedOperation',
+                        'UnrecognizedClientException', 'AuthFailure'}
+
+
+def unassessed_reason(exc):
+    """Fixed reason code for a scope (region, cluster, ...) a tool could not finish.
+
+    Only the error *code* is inspected, never the message, so no provider detail leaks into a
+    tool response. Returns ``access_denied``, ``opt_in_required`` or ``error``.
+    """
+    code = ''
+    response = getattr(exc, 'response', None)
+    if isinstance(response, dict):
+        code = str((response.get('Error') or {}).get('Code') or '')
+    if code in _ACCESS_DENIED_CODES:
+        return 'access_denied'
+    if code == 'OptInRequired':
+        return 'opt_in_required'
+    return 'error'
+
+
+def scan_deadline(context, reserve_ms=8000, fallback_ms=45000):
+    """``time.monotonic()`` value after which a multi-scope scan must stop starting new work.
+
+    Uses the Lambda context's remaining time minus ``reserve_ms`` (room to serialize the answer);
+    without a usable context (direct invoke, tests) the budget is ``fallback_ms``.
+    """
+    budget_ms = fallback_ms
+    remaining = getattr(context, 'get_remaining_time_in_millis', None)
+    if callable(remaining):
+        try:
+            budget_ms = float(remaining()) - reserve_ms
+        except (TypeError, ValueError):
+            budget_ms = fallback_ms
+    return time.monotonic() + budget_ms / 1000.0

@@ -19,6 +19,9 @@ def test_missing_descriptions_are_partial(operation, list_method, list_field,
                                          describe_method, detail_field, row, with_failure):
     client = mock.Mock()
     getattr(client, list_method).return_value = {list_field: ["one", "two"]}
+    # list_clusters reads every page through the paginator; the explicit-cluster list_services and
+    # list_tasks paths keep their single list call.
+    client.get_paginator.return_value.paginate.return_value = [{list_field: ["one", "two"]}]
     response = {detail_field: [row]}
     if with_failure:
         response["failures"] = [{"arn": "two", "reason": "MISSING", "detail": "private detail"}]

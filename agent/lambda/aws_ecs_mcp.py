@@ -6,7 +6,14 @@ AWS ECS MCP Lambda - 클러스터/서비스/태스크 관리, 트러블슈팅, E
 # 3개의 도구 핸들러 제공: 리소스 관리, 트러블슈팅, 서비스 준비 상태 확인.
 """
 import json
-from cross_account import cap_list, get_client, get_role_arn, resolve_tool_name
+import time
+from cross_account import (cap_list, get_client, get_role_arn, resolve_region, resolve_tool_name,
+                           scan_deadline, unassessed_reason)
+
+CLUSTER_LIMIT = 100        # list_clusters and the all-cluster list_services scan
+DESCRIBE_BATCH = 10        # DescribeServices accepts at most 10 services per call
+HEALTHY_NAME_LIMIT = 50    # healthy services named in a scan answer
+UNHEALTHY_LIMIT = 100      # unhealthy services detailed in a scan answer
 
 
 def lambda_handler(event, context):
@@ -16,6 +23,10 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop('target_account_id', None)
     role_arn = get_role_arn(target_account_id) if target_account_id else None
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return err(str(e))
 
     # Auto-detect tool from parameters if tool_name not provided / tool_name이 없으면 파라미터로 도구를 자동 감지
     if not t:
@@ -33,11 +44,11 @@ def lambda_handler(event, context):
     try:
         # Route to appropriate handler / 적절한 핸들러로 라우팅
         if t == "ecs_resource_management":
-            return handle_resource(args, role_arn)
+            return handle_resource(args, role_arn, region, context)
         elif t == "ecs_troubleshooting_tool":
-            return handle_troubleshoot(args, role_arn)
+            return handle_troubleshoot(args, role_arn, region)
         elif t == "wait_for_service_ready":
-            return handle_wait_service(args, role_arn)
+            return handle_wait_service(args, role_arn, region)
         return {"statusCode": 400, "body": json.dumps({"error": "Unknown tool: " + t})}
     except Exception as e:
         # Global error handler - return 500 with error message / 전역 오류 처리 - 오류 메시지와 함께 500 반환
@@ -57,33 +68,113 @@ def _described_list(response, field, requested, meta):
     return details, meta
 
 
-def handle_resource(args, role_arn=None):
-    ecs = get_client('ecs', 'ap-northeast-2', role_arn)
+def _all_cluster_arns(ecs):
+    arns = []
+    for page in ecs.get_paginator('list_clusters').paginate():
+        arns.extend(page.get('clusterArns', []))
+    return arns
+
+
+def _resource_name(arn):
+    """'arn:aws:ecs:<region>:<account>:cluster/name' -> 'name' (a bare name passes through)."""
+    return str(arn).rsplit('/', 1)[-1]
+
+
+def _service_health(cluster, svc):
+    """(is_unhealthy, row). Unhealthy = running != desired, a FAILED rollout, or >1 deployment."""
+    deployments = svc.get('deployments') or []
+    states = [d.get('rolloutState') for d in deployments]
+    desired, running = svc.get('desiredCount', 0), svc.get('runningCount', 0)
+    unhealthy = running != desired or "FAILED" in states or len(deployments) > 1
+    events = svc.get('events') or []
+    return unhealthy, {"cluster": cluster, "service": svc.get('serviceName'), "desired": desired,
+                       "running": running, "pending": svc.get('pendingCount', 0),
+                       "rollout_states": states,
+                       "last_event": (events[0].get('message') or '')[:300] if events else None}
+
+
+def scan_services(ecs, region, context=None):
+    """list_services without a cluster: every cluster in the region (up to CLUSTER_LIMIT), every
+    service page, DescribeServices in batches of 10. A cluster that could not be read, or was not
+    reached before the Lambda deadline, is listed in unassessed_clusters, never omitted."""
+    deadline = scan_deadline(context)
+    arns = _all_cluster_arns(ecs)
+    scan, cluster_meta = cap_list(arns, CLUSTER_LIMIT)
+    unassessed, unhealthy, healthy = [], [], []
+    scanned = services_total = 0
+    incomplete = False
+    for arn in scan:
+        name = _resource_name(arn)
+        if time.monotonic() >= deadline:
+            unassessed.append({"cluster": name, "reason": "deadline"})
+            continue
+        try:
+            service_arns = []
+            for page in ecs.get_paginator('list_services').paginate(cluster=arn):
+                service_arns.extend(page.get('serviceArns', []))
+            described = []
+            for i in range(0, len(service_arns), DESCRIBE_BATCH):
+                batch = service_arns[i:i + DESCRIBE_BATCH]
+                resp = ecs.describe_services(cluster=arn, services=batch)
+                got = resp.get('services', [])
+                if resp.get('failures') or len(got) != len(batch):
+                    incomplete = True
+                described.extend(got)
+        except Exception as e:  # noqa: BLE001 — one unreadable cluster must not hide the others
+            unassessed.append({"cluster": name, "reason": unassessed_reason(e)})
+            continue
+        scanned += 1
+        services_total += len(service_arns)
+        for svc in described:
+            bad, row = _service_health(name, svc)
+            if bad:
+                unhealthy.append(row)
+            else:
+                healthy.append(f"{name}/{row['service']}")
+    unhealthy_kept, unhealthy_meta = cap_list(unhealthy, UNHEALTHY_LIMIT)
+    healthy_kept, healthy_meta = cap_list(healthy, HEALTHY_NAME_LIMIT)
+    body = {"region": region, "clusters_total": len(arns), "clusters_scanned": scanned,
+            "services_total": services_total, "unhealthy_total": len(unhealthy),
+            "unhealthy": unhealthy_kept, "healthy_total": len(healthy), "services": healthy_kept,
+            "returned": len(unhealthy_kept) + len(healthy_kept), "total": services_total,
+            "truncated": bool(cluster_meta["truncated"] or unhealthy_meta["truncated"]
+                              or healthy_meta["truncated"] or unassessed or incomplete),
+            "unassessed_clusters": unassessed}
+    if incomplete:
+        body.update(details_incomplete=True,
+                    warning="Some listed services could not be described; their state is unknown.")
+    return body
+
+
+def handle_resource(args, role_arn=None, region=None, context=None):
+    region = region or resolve_region({})
+    ecs = get_client('ecs', region, role_arn)
     op = args.get("operation", "list_clusters")
 
     # List all ECS clusters with running/pending task counts / 모든 ECS 클러스터를 실행/대기 중인 태스크 수와 함께 조회
     if op == "list_clusters":
-        resp = ecs.list_clusters()
-        clusters, meta = cap_list(resp.get('clusterArns', []), 10, bool(resp.get('nextToken')))
+        clusters, meta = cap_list(_all_cluster_arns(ecs), CLUSTER_LIMIT)
         if not clusters:
-            return ok({**meta, "region": "ap-northeast-2", "clusters": [], "count": 0})
+            return ok({**meta, "region": region, "clusters": [], "count": 0})
         details, meta = _described_list(ecs.describe_clusters(clusters=clusters),
                                         "clusters", clusters, meta)
-        return ok({**meta, "region": "ap-northeast-2", "clusters": [{"name": c['clusterName'], "status": c['status'],
+        return ok({**meta, "region": region, "clusters": [{"name": c['clusterName'], "status": c['status'],
             "runningTasks": c.get('runningTasksCount', 0), "pendingTasks": c.get('pendingTasksCount', 0),
             "services": c.get('activeServicesCount', 0), "instances": c.get('registeredContainerInstancesCount', 0)}
             for c in details]})
 
     # List services in a cluster with desired/running counts / 클러스터의 서비스를 원하는/실행 중인 수와 함께 조회
     elif op == "list_services":
-        cluster = args.get("cluster", "")
+        cluster = args.get("cluster") or ""
+        if not cluster:
+            return ok(scan_services(ecs, region, context))
         resp = ecs.list_services(cluster=cluster)
         services, meta = cap_list(resp.get('serviceArns', []), 10, bool(resp.get('nextToken')))
         if not services:
-            return ok({**meta, "region": "ap-northeast-2", "services": [], "cluster": cluster})
+            return ok({**meta, "region": region, "services": [], "cluster": cluster})
         details, meta = _described_list(ecs.describe_services(cluster=cluster, services=services),
                                         "services", services, meta)
-        return ok({**meta, "region": "ap-northeast-2", "cluster": cluster, "services": [{"name": s['serviceName'], "status": s['status'],
+        return ok({**meta, "region": region, "cluster": cluster, "services": [{"name": s['serviceName'], "status": s['status'],
             "desiredCount": s.get('desiredCount', 0), "runningCount": s.get('runningCount', 0),
             "taskDef": s.get('taskDefinition', '').split('/')[-1],
             "launchType": s.get('launchType', 'FARGATE')} for s in details]})
@@ -98,10 +189,10 @@ def handle_resource(args, role_arn=None):
         resp = ecs.list_tasks(**kwargs)
         tasks, meta = cap_list(resp.get('taskArns', []), 20, bool(resp.get('nextToken')))
         if not tasks:
-            return ok({**meta, "region": "ap-northeast-2", "tasks": [], "cluster": cluster})
+            return ok({**meta, "region": region, "tasks": [], "cluster": cluster})
         details, meta = _described_list(ecs.describe_tasks(cluster=cluster, tasks=tasks),
                                         "tasks", tasks, meta)
-        return ok({**meta, "region": "ap-northeast-2", "cluster": cluster, "tasks": [{"taskId": t['taskArn'].split('/')[-1], "status": t.get('lastStatus', ''),
+        return ok({**meta, "region": region, "cluster": cluster, "tasks": [{"taskId": t['taskArn'].split('/')[-1], "status": t.get('lastStatus', ''),
             "cpu": t.get('cpu', ''), "memory": t.get('memory', ''),
             "group": t.get('group', ''), "startedAt": str(t.get('startedAt', ''))}
             for t in details]})
@@ -124,7 +215,7 @@ def handle_resource(args, role_arn=None):
     elif op == "list_task_definitions":
         resp = ecs.list_task_definition_families(status='ACTIVE')
         families, meta = cap_list(resp.get('families', []), 30, bool(resp.get('nextToken')))
-        return ok({**meta, "region": "ap-northeast-2", "families": families})
+        return ok({**meta, "region": region, "families": families})
 
     # Describe task definition with container details / 태스크 정의 상세 조회 (컨테이너 세부사항 포함)
     elif op == "describe_task_definition":
@@ -139,10 +230,10 @@ def handle_resource(args, role_arn=None):
 
     # List ECR repositories / ECR 리포지토리 목록 조회
     elif op == "list_ecr_repositories":
-        ecr = get_client('ecr', 'ap-northeast-2', role_arn)
+        ecr = get_client('ecr', region, role_arn)
         resp = ecr.describe_repositories()
         repos, meta = cap_list(resp.get('repositories', []), 20, bool(resp.get('nextToken')))
-        return ok({**meta, "region": "ap-northeast-2", "repositories": [{"name": r['repositoryName'], "uri": r['repositoryUri'],
+        return ok({**meta, "region": region, "repositories": [{"name": r['repositoryName'], "uri": r['repositoryUri'],
             "createdAt": str(r.get('createdAt', ''))} for r in repos]})
 
     return ok({"error": "Unknown operation: " + op, "available": [
@@ -151,9 +242,9 @@ def handle_resource(args, role_arn=None):
 
 
 # Handle ECS troubleshooting actions / ECS 트러블슈팅 작업 처리
-def handle_troubleshoot(args, role_arn=None):
+def handle_troubleshoot(args, role_arn=None, region=None):
     action = args.get("action", "get_ecs_troubleshooting_guidance")
-    ecs = get_client('ecs', 'ap-northeast-2', role_arn)
+    ecs = get_client('ecs', region or resolve_region({}), role_arn)
 
     # Return step-by-step troubleshooting guidance / 단계별 트러블슈팅 가이드 반환
     if action == "get_ecs_troubleshooting_guidance":
@@ -240,8 +331,8 @@ def handle_troubleshoot(args, role_arn=None):
 
 
 # Check if ECS service has reached desired running count / ECS 서비스가 원하는 실행 수에 도달했는지 확인
-def handle_wait_service(args, role_arn=None):
-    ecs = get_client('ecs', 'ap-northeast-2', role_arn)
+def handle_wait_service(args, role_arn=None, region=None):
+    ecs = get_client('ecs', region or resolve_region({}), role_arn)
     cluster = args.get("cluster", "")
     service = args.get("service_name", args.get("service", ""))
     svc = ecs.describe_services(cluster=cluster, services=[service]).get('services', [{}])[0]
@@ -253,3 +344,7 @@ def handle_wait_service(args, role_arn=None):
 # Helper: return HTTP 200 success response / 헬퍼: HTTP 200 성공 응답 반환
 def ok(body):
     return {"statusCode": 200, "body": json.dumps(body, default=str)}
+
+
+def err(msg):
+    return {"statusCode": 400, "body": json.dumps({"error": msg})}
