@@ -4,6 +4,7 @@ Uses STS AssumeRole with 50-minute TTL credential caching.
 크로스 어카운트 자격증명 헬퍼. STS AssumeRole + 50분 캐싱.
 """
 import boto3
+import datetime
 import os
 import time
 import re
@@ -236,3 +237,40 @@ def scan_deadline(context, reserve_ms=8000, fallback_ms=45000):
         except (TypeError, ValueError):
             budget_ms = fallback_ms
     return time.monotonic() + budget_ms / 1000.0
+
+
+ALARM_CLASSES = ('actionable', 'autoscaling_scale_in', 'missing_data_breaching', 'stale_30d')
+_STALE_ALARM_AGE = datetime.timedelta(days=30)
+
+
+def _aware(ts):
+    if isinstance(ts, str):
+        try:
+            ts = datetime.datetime.fromisoformat(ts.replace('Z', '+00:00'))
+        except ValueError:
+            return None
+    if not isinstance(ts, datetime.datetime):
+        return None
+    return ts if ts.tzinfo else ts.replace(tzinfo=datetime.timezone.utc)
+
+
+def classify_alarm(alarm, now):
+    """Server-side triage label for an ALARM-state alarm; the first matching rule wins.
+
+    - ``autoscaling_scale_in``: a target-tracking scale-in alarm (``TargetTracking-...-AlarmLow-...``),
+      which sits in ALARM whenever load is low; it is not an incident.
+    - ``missing_data_breaching``: ``TreatMissingData=breaching`` and the state reason says no
+      datapoints arrived, so the alarm fires on absent data rather than on a measured breach.
+    - ``stale_30d``: in ALARM for more than 30 days (``StateUpdatedTimestamp``).
+    - ``actionable``: everything else, including alarms without a timestamp or reason.
+    """
+    name = str(alarm.get('AlarmName') or '')
+    if name.startswith('TargetTracking-') and '-AlarmLow-' in name:
+        return 'autoscaling_scale_in'
+    reason = str(alarm.get('StateReason') or '').lower()
+    if alarm.get('TreatMissingData') == 'breaching' and 'no datapoints' in reason:
+        return 'missing_data_breaching'
+    updated, current = _aware(alarm.get('StateUpdatedTimestamp')), _aware(now)
+    if updated and current and current - updated > _STALE_ALARM_AGE:
+        return 'stale_30d'
+    return 'actionable'

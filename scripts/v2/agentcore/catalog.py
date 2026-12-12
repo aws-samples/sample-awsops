@@ -303,7 +303,7 @@ TARGETS = {
              }, "required": ["namespace"]}},
             {"name": "analyze_metric", "description": "Analyze trend", "inputSchema": {"type": "object", "properties": {"namespace": _p("string", "Namespace"), "metric_name": _p("string", "Metric")}, "required": ["namespace", "metric_name"]}},
             {"name": "get_recommended_metric_alarms", "description": "Alarm recommendations", "inputSchema": {"type": "object", "properties": {"metric_name": _p("string", "Metric")}, "required": ["metric_name"]}},
-            {"name": "get_active_alarms", "description": "Active alarms", "inputSchema": {"type": "object", "properties": {}}},
+            {"name": "get_active_alarms", "description": "All ALARM-state alarms with classification counts (actionable, autoscaling_scale_in, missing_data_breaching, stale_30d); lists up to 50, actionable first", "inputSchema": {"type": "object", "properties": {}}},
             {"name": "get_alarm_history", "description": "Alarm history", "inputSchema": {"type": "object", "properties": {"alarm_name": _p("string", "Alarm")}, "required": ["alarm_name"]}},
             {"name": "describe_log_groups", "description": "Log groups", "inputSchema": {"type": "object", "properties": {}}},
             {"name": "analyze_log_group", "description": "Search logs", "inputSchema": {"type": "object", "properties": {"log_group": _p("string", "Group")}, "required": ["log_group"]}},

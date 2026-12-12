@@ -346,7 +346,10 @@ installations must verify their own grant before upgrading. The snapshot proves
 configuration drift, not the cause of the earlier failed target request.
 
 Lambda target drift covers the applied Lambda ARN, managed credential-provider
-type and tool definitions (`name`, `description`, `inputSchema`). Target metadata
+type and tool definitions (`name`, `description`, `inputSchema`). The provisioner adds
+`target_account_id` to every Lambda tool schema and an optional `region` argument only to the
+tools in `catalog.REGION_AWARE_TOOLS`, whose every client uses the region that
+`cross_account.resolve_region` validates (home region when omitted, a 400 when invalid). Target metadata
 and private endpoints are preserved. No new gateway/target wait or automatic
 state-based recovery is added. `CREATED`/`UPDATED` mean request acceptance;
 `EXISTS` means configuration match. None proves readiness or tool invocation.
