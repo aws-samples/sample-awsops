@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- AI chat AWS tools: network, data, monitoring, CloudTrail, IaC, OpenSearch, ECS and EKS tools accept an optional `region` argument and read the resources in that region, so the assistant can answer about resources outside the home region. Only tools whose every AWS call honors the region advertise it; a malformed region is rejected instead of silently reading the home region, and omitting it keeps the home region.
+
+### Changed
+
+- AI chat active-alarm lookup: reads every page of alarms in the ALARM state and returns up to 50 (previously 20 from the first response). Each alarm is classified as actionable, an auto-scaling scale-in alarm, missing data treated as breaching, or in ALARM for more than 30 days, and actionable alarms are listed first.
+
+### Fixed
+
+- AI chat ECS and EKS lookups: listing ECS services scans every cluster through pagination and reports unhealthy services, and any cluster it could not read, explicitly instead of stopping at the first page. EKS cluster details include managed node group status, and a cluster or node group that could not be read is marked unassessed rather than shown as empty.
+
 ## [0.11.0] - 2026-11-26
 
 The EC2 power-state and custom MCP attestation migrations carry the ledger label `2.0.0`. The trace provenance and service topology migrations carry `0.10.1`. Use the release commit and SQL checksums to identify these four migrations.
@@ -715,6 +727,18 @@ First release of the **v2 line** (versioned independently from the v1 1.x line, 
 **작성 규칙:** 기능별로 실제 사용자에게 보이는 최종 동작을 서술하며, 카테고리별로 기능당 1개 항목만 둔다(공유 마이그레이션 목록처럼 여러 기능에 걸치는 인프라/스키마 항목은 별도의 한 줄로 두어도 된다). PR 번호·CI 리뷰 라운드 번호·시도 횟수는 적지 않는다 — 그런 정보는 git 히스토리와 PR 스레드에 남는다. 같은 기능에 대한 이후 수정이 이전 항목을 대체하면 새 항목을 추가하지 말고 기존 항목을 고쳐 쓴다.
 
 ## [Unreleased]
+
+### Added
+
+- AI 채팅 AWS 도구: 네트워크, 데이터, 모니터링, CloudTrail, IaC, OpenSearch, ECS, EKS 도구가 선택 인자 `region`을 받아 해당 리전의 리소스를 조회합니다. 이제 홈 리전 밖의 리소스에 대해서도 답할 수 있습니다. 모든 AWS 호출이 그 리전을 따르는 도구에만 이 인자가 노출되고, 형식이 틀린 리전은 홈 리전으로 조용히 바꾸지 않고 거부합니다. 인자를 생략하면 지금처럼 홈 리전을 조회합니다.
+
+### Changed
+
+- AI 채팅 활성 알람 조회: ALARM 상태 알람을 모든 페이지에 걸쳐 읽고 최대 50개를 돌려줍니다(이전에는 첫 응답에서 20개). 알람마다 조치 필요, 오토스케일링 scale-in 알람, 누락 데이터를 위반으로 처리한 알람, 30일 넘게 ALARM 상태인 알람 중 하나로 분류하고, 조치가 필요한 알람을 먼저 보여 줍니다.
+
+### Fixed
+
+- AI 채팅 ECS·EKS 조회: ECS 서비스 목록이 첫 페이지에서 멈추지 않고 페이지네이션으로 모든 클러스터를 훑으며, 비정상 서비스와 읽지 못한 클러스터를 명시합니다. EKS 클러스터 상세에는 관리형 노드 그룹 상태가 포함되고, 읽지 못한 클러스터나 노드 그룹은 빈 목록이 아니라 미평가로 표시합니다.
 
 ## [0.11.0] - 2026-11-26
 
