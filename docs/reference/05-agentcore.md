@@ -255,6 +255,8 @@ A list without these fields may still be capped, so it is never presented as com
 synced-inventory tools add a separate `scope` block stating that they read the host account only (see
 [graph read contract](../runbooks/graph-read-contract.md#model-facing-topology-reader)).
 
+**Tool-call time limits (configured or documented, not measured end to end):** a gateway invocation may last up to 15 minutes, a fixed AgentCore Gateway quota ([AgentCore quotas](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/bedrock-agentcore-limits.html)). The Runtime's MCP client opens each gateway with `timeout=30` (connect/write) and `sse_read_timeout=300` (read) in `agent/agent.py`, and each tool Lambda has a 60-second timeout in `terraform/foundation/ai.tf`. The Lambda timeout is therefore the lowest configured limit for a single tool call; long scans such as the all-cluster ECS listing stop at a deadline derived from the Lambda's remaining time (`scan_deadline`) and report what they did not finish. The elapsed time of a slow tool through the Runtime has not been measured.
+
 **Provisioner:** `scripts/v2/agentcore/{catalog.py, provision.py, provision_report.py}` — `catalog.py` holds
 the 9 gateway names + the target tool schemas; `provision.py` does boto3 `list →
 create/update` for Runtime, the 9 gateways, the target slices, Memory, and the Code
