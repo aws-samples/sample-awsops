@@ -59,20 +59,43 @@ export async function POST(req: Request) {
       { status: 503 },
     );
   }
-  // v1 parity: diagnose a selected member account. Validated against the registered accounts
-  // table (12-digit + enabled member) — anything else falls back to the host. The worker's
-  // Aurora collectors filter by `scope`; host-credentialed live collectors degrade honestly.
+  // v1 parity: diagnose a selected member account. Absent, "", "self" or the host id mean the
+  // host. A 12-digit id must be an enabled, non-host row in the registered accounts table; a
+  // request is never silently re-targeted at the host (unregistered → 400, lookup failure → 503,
+  // "__all__" → 400 because a report covers one account, anything else → 400). Every rejection
+  // returns before the idempotency/report-creation block, so it writes no report row and no job.
+  // The worker's Aurora collectors filter by `scope`; host-credentialed live collectors degrade honestly.
   let account = hostAccount;
   let scope = 'self';
-  const requested = typeof body?.account === 'string' ? body.account.trim() : '';
-  if (requested && requested !== hostAccount && /^[0-9]{12}$/.test(requested)) {
-    try {
-      const { rows } = await (await import('@/lib/db')).getPool().query(
-        `SELECT 1 FROM accounts WHERE account_id = $1 AND enabled AND NOT is_host`,
-        [requested],
-      );
-      if (rows.length > 0) { account = requested; scope = requested; }
-    } catch { /* fall back to host */ }
+  const rawAccount: unknown = body?.account;
+  if (rawAccount !== undefined) {
+    if (typeof rawAccount !== 'string') {
+      return NextResponse.json({ message: 'invalid_account' }, { status: 400 });
+    }
+    const requested = rawAccount.trim();
+    if (requested === '__all__') {
+      return NextResponse.json({ message: 'unsupported_account_scope' }, { status: 400 });
+    }
+    if (requested !== '' && requested !== 'self' && requested !== hostAccount) {
+      if (!/^[0-9]{12}$/.test(requested)) {
+        return NextResponse.json({ message: 'invalid_account' }, { status: 400 });
+      }
+      let registered: boolean;
+      try {
+        const { rows } = await (await import('@/lib/db')).getPool().query(
+          `SELECT 1 FROM accounts WHERE account_id = $1 AND enabled AND NOT is_host`,
+          [requested],
+        );
+        registered = rows.length > 0;
+      } catch {
+        return NextResponse.json({ message: 'account_lookup_unavailable' }, { status: 503 });
+      }
+      if (!registered) {
+        return NextResponse.json({ message: 'account_not_registered' }, { status: 400 });
+      }
+      account = requested;
+      scope = requested;
+    }
   }
   const owner = user.sub;   // immutable ownership key — see the note in app/api/jobs/route.ts
 
