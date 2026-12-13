@@ -59,8 +59,8 @@ export async function POST(req: Request) {
       { status: 503 },
     );
   }
-  // v1 parity: diagnose a selected member account. Absent, "", "self" or the host id mean the
-  // host. A 12-digit id must be an enabled, non-host row in the registered accounts table; a
+  // v1 parity: diagnose a selected member account. Absent, null, "", "self" or the host id mean
+  // the host (null is how a client says "no account selected"). A 12-digit id must be an enabled, non-host row in the registered accounts table; a
   // request is never silently re-targeted at the host (unregistered → 400, lookup failure → 503,
   // "__all__" → 400 because a report covers one account, anything else → 400). Every rejection
   // returns before the idempotency/report-creation block, so it writes no report row and no job.
@@ -68,7 +68,7 @@ export async function POST(req: Request) {
   let account = hostAccount;
   let scope = 'self';
   const rawAccount: unknown = body?.account;
-  if (rawAccount !== undefined) {
+  if (rawAccount !== undefined && rawAccount !== null) {
     if (typeof rawAccount !== 'string') {
       return NextResponse.json({ message: 'invalid_account' }, { status: 400 });
     }

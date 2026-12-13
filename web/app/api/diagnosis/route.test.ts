@@ -208,7 +208,6 @@ describe('POST /api/diagnosis — account validation', () => {
     [{ account: '12345' }, 400, 'invalid_account', null],
     [{ account: 123 }, 400, 'invalid_account', null],
     [{ account: 111111111111 }, 400, 'invalid_account', null],
-    [{ account: null }, 400, 'invalid_account', null],
     [{ account: [MEMBER] }, 400, 'invalid_account', null],
   ])('rejects %j instead of diagnosing the host', async (body, status, message, lookup) => {
     if (lookup) poolQuery.mockResolvedValueOnce(lookup);
@@ -228,7 +227,7 @@ describe('POST /api/diagnosis — account validation', () => {
     expectNoWork();
   });
 
-  it.each([[{}], [{ account: '' }], [{ account: 'self' }], [{ account: HOST }], [{ account: ` ${HOST} ` }]])(
+  it.each([[{}], [{ account: null }], [{ account: '' }], [{ account: 'self' }], [{ account: HOST }], [{ account: ` ${HOST} ` }]])(
     'diagnoses the host for %j without a registry lookup',
     async (body) => {
       const res = await POST(req({ tier: 'mid', ...body }));
