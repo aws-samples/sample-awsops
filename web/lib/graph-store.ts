@@ -320,9 +320,10 @@ export async function rebuildInfraGraph(pool: Pool, runId: string = randomUUID()
       subnets: rows.filter(row => row.resource_type === 'subnet'),
       securityGroups: rows.filter(row => row.resource_type === 'security_group'),
     }, account);
-    const fitted = fitInfraGraph(graph);
-    return { nodes: fitted.nodes, edges: fitted.edges.map(edge => ({ source: edge.source, target: edge.target,
-      rel: edge.rel, confidence: 'observed', ...(edge.meta ? { meta: edge.meta } : {}) })), omitted: fitted.omitted };
+    // Fit the published shape itself (with confidence), so the publication check below sees the same bytes.
+    const fitted = fitInfraGraph({ nodes: graph.nodes, edges: graph.edges.map(edge => ({ source: edge.source,
+      target: edge.target, rel: edge.rel, confidence: 'observed', ...(edge.meta ? { meta: edge.meta } : {}) })) });
+    return { nodes: fitted.nodes, edges: fitted.edges, omitted: fitted.omitted };
   }, INFRA_ENRICHMENT);
 }
 

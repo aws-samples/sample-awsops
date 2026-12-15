@@ -89,8 +89,10 @@ def test_scoped_neighborhood_wins_over_alphabetical_graph_noise(pg):
 
 
 def test_placement_edge_survives_dense_structural_and_sg_reference_edges(pg):
-    """The infra graph's structural (subnet/SG -> VPC) and SG-reference edges must not crowd a
-    focused resource's own placement edge out of the bounded edge read."""
+    """A focused resource's own placement edge survives dense structural (subnet/SG -> VPC) and
+    SG-reference edges on unbound nodes: edges touching bound resources rank first. This does not
+    cover more than 400 rank-0 edges (for example a bound VPC with hundreds of SGs); there the
+    existing 400-edge cap can still drop it and graph_cap discloses the cut."""
     for kind, rid in (("ec2", "i-0123456789abcdef0"), ("vpc", "vpc-1")):
         insert_resource(pg, kind, rid)
         pg.run("INSERT INTO topology_nodes(account_id,id,kind,label,meta,run_id,captured_at,class) "
