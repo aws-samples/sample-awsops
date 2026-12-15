@@ -163,3 +163,14 @@ it('keeps a merged resource current when its inventory type differs from the sta
   expect(await open('web-tg')).not.toContain('최신 아님');
   expect(await open('web-alb')).toContain('최신 아님');
 });
+
+it('does not claim a single match when the search page is bounded', async () => {
+  const fetcher = serve(body({}), body({ entities: [entity('a', 'orders')], nextCursor: 200 }));
+  render(<ServiceTopologyView supported/>);
+  await screen.findByText(/그래프 시점:/);
+  fireEvent.change(screen.getByRole('textbox', { name: '서비스 검색' }), { target: { value: 'orders' } });
+  fireEvent.click(screen.getByRole('button', { name: '검색' }));
+  await screen.findByText(/검색 결과는 일치하는 노드만 표시하며/);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('검색과 일치하는 노드가 하나뿐이라 그 노드와 연결 관계를 표시합니다.')).toBeNull();
+});

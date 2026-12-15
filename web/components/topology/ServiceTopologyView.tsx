@@ -94,7 +94,14 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
         setMessage('');
         // Search returns matching nodes only. A single match is opened in focus, which also
         // returns its callers and dependencies.
-        if (q && !focus && Array.isArray(body.entities) && body.entities.length === 1) {
+        if (
+          q &&
+          !focus &&
+          Array.isArray(body.entities) &&
+          body.entities.length === 1 &&
+          body.nextCursor == null &&
+          !body.omitted?.entities
+        ) {
           const id = String(body.entities[0].id);
           setAutoFocused(id);
           setPin(body.snapshotId);
@@ -127,6 +134,10 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
   // An element is non-current when no layer it was read from comes from a current source.
   const old = (e: Entity | undefined) =>
     !e || !e.layers.some((l) => layerSources(e, l).some((id) => health.currentSources.has(id)));
+  // An inventory relation is read from its endpoints' inventory types; it is current only when each
+  // endpoint's inventory evidence is.
+  const oldInventory = (e: Entity | undefined) =>
+    !!e && e.layers.includes('inventory') && !layerSources(e, 'inventory').some((id) => health.currentSources.has(id));
   const scopeOf = (n: Entity) =>
     [n.cluster?.split('/').at(-1), n.namespace].filter(Boolean).join('/') || n.region || tt('범위 미확인');
   const graph = useMemo(() => {
@@ -169,6 +180,7 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
           strokeDasharray: r.confidence === 'inferred' ? '5 4' : undefined,
           opacity:
             (r.layer !== 'inventory' && !health.currentSources.has(r.layer)) ||
+            (r.layer === 'inventory' && (oldInventory(byId.get(r.source)) || oldInventory(byId.get(r.target)))) ||
             old(byId.get(r.source)) ||
             old(byId.get(r.target))
               ? 0.4

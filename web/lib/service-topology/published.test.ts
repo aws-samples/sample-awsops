@@ -84,9 +84,16 @@ it.each([
   );
   expect(snap.entities).toHaveLength(1);
   expect(snap.entities[0].layers).toEqual(['flow', 'inventory']);
-  // Placement the first row lacked is filled from the later layer instead of being dropped.
-  expect(snap.entities[0].vpc).toBe('vpc-1');
+  // A non-current layer never supplies placement the current row lacked.
+  expect(snap.entities[0].vpc).toBeNull();
   expect(snap.gaps).toContain('flow:' + (name === 'partial' ? 'partial' : name === 'stale' ? 'stale_or_unknown' : name));
+  // The same row from a current flow source fills it.
+  const current = projectPublished(
+    [alb('inventory', '["alb","us-east-1","web"]'), alb('flow', 'alb:arn')],
+    [],
+    [source('flow'), { ...source('inventory'), sourceId: 'inventory:alb' }],
+  );
+  expect(current.entities[0].vpc).toBe('vpc-1');
 });
 
 it('connects each trace pair only to its exact host infra endpoints and never fans out same-service dependencies', () => {

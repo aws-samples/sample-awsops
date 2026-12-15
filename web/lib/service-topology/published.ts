@@ -92,12 +92,15 @@ export function projectPublished(
     if (prior) {
       if (!prior.layers.includes(r.layer)) prior.layers.push(r.layer);
       prior.evidenceRefs.push(JSON.stringify([r.layer, r.id]));
-      // The first row's placement wins; a later layer only fills fields the first one lacked.
-      prior.region ??= safe(r.region, 64);
-      prior.vpc ??= safe(r.vpc);
-      prior.cluster ??= safe(r.cluster);
-      prior.namespace ??= safe(r.namespace);
-      if (r.layer === 'inventory' && r.kind === 'eni') prior.ownerReason ??= safe(r.ownerReason, 64);
+      // The first row's placement wins. A later layer fills only fields the first one lacked, and only
+      // when its own source is current, so a non-current layer never supplies the displayed scope.
+      if (qualified.has(r.layer) || (r.layer === 'inventory' && qualified.has('inventory:' + r.nativeKind))) {
+        prior.region ??= safe(r.region, 64);
+        prior.vpc ??= safe(r.vpc);
+        prior.cluster ??= safe(r.cluster);
+        prior.namespace ??= safe(r.namespace);
+        if (r.layer === 'inventory' && r.kind === 'eni') prior.ownerReason ??= safe(r.ownerReason, 64);
+      }
       continue;
     }
     const measure = spanMeasurements(r.layer === 'trace' && r.kind === 'service' ? r.meta : {});
