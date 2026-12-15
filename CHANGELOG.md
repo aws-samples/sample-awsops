@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - AI chat ECS and EKS lookups: listing ECS services scans every cluster through pagination and reports unhealthy services, and any cluster it could not read, explicitly instead of stopping at the first page. EKS cluster details include managed node group status, and a cluster or node group that could not be read is marked unassessed rather than shown as empty.
 - AI Diagnosis metric evidence: every metric summary names its statistic, aggregation period and 14-day window, including metrics with no datapoints, so a reported value is never read as a different statistic or time range.
+- AI Diagnosis account selection: a diagnosis request for an unregistered, disabled or malformed account, or for all accounts at once, is rejected with a 400, and an account lookup failure returns a 503, instead of silently diagnosing the host account. A rejected request creates no report and no job; omitting the account or sending it as null still diagnoses the host.
 
 ## [0.11.0] - 2026-11-26
 
@@ -741,6 +742,7 @@ First release of the **v2 line** (versioned independently from the v1 1.x line, 
 
 - AI 채팅 ECS·EKS 조회: ECS 서비스 목록이 첫 페이지에서 멈추지 않고 페이지네이션으로 모든 클러스터를 훑으며, 비정상 서비스와 읽지 못한 클러스터를 명시합니다. EKS 클러스터 상세에는 관리형 노드 그룹 상태가 포함되고, 읽지 못한 클러스터나 노드 그룹은 빈 목록이 아니라 미평가로 표시합니다.
 - AI 진단 metric 근거: 모든 metric 요약에 통계 종류, 집계 주기, 14일 조회 기간을 표기합니다. 데이터 포인트가 없는 metric도 마찬가지여서, 보고된 값을 다른 통계나 기간의 값으로 오해하지 않습니다.
+- AI 진단 계정 선택: 등록되지 않았거나 비활성화됐거나 형식이 틀린 계정, 또는 전체 계정을 한 번에 지정한 진단 요청은 host 계정을 조용히 진단하지 않고 400으로 거부합니다. 계정 조회가 실패하면 503을 돌려줍니다. 거부된 요청은 리포트와 job을 만들지 않고, 계정을 지정하지 않거나 null로 보내면 지금처럼 host 계정을 진단합니다.
 
 ## [0.11.0] - 2026-11-26
 

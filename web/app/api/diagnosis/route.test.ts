@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// The route reads the accounts registry through a dynamic import of @/lib/db.
+const { poolQuery } = vi.hoisted(() => ({ poolQuery: vi.fn() }));
+vi.mock('@/lib/db', () => ({ getPool: () => ({ query: (...a: unknown[]) => poolQuery(...a) }) }));
+
 vi.mock('@/lib/auth', () => {
   const identity = (u: any) => u.email || u.sub;
   return {
@@ -61,6 +65,8 @@ beforeEach(() => {
   (markReportFailed as any).mockResolvedValue(undefined);
   // payload names the report this request created — the ledger arbiter compares against it.
   (enqueueJob as any).mockResolvedValue({ job_id: 'j1', status: 'queued', payload: { report_id: 42 } });
+  poolQuery.mockReset();
+  poolQuery.mockResolvedValue({ rows: [] });
 });
 
 describe('GET /api/diagnosis', () => {
@@ -173,6 +179,76 @@ describe('POST /api/diagnosis', () => {
     expect(r.status).toBe(503);
     expect(createReport).not.toHaveBeenCalled();
     expect(enqueueJob).not.toHaveBeenCalled();
+  });
+});
+
+// A requested member account that is not registered, not a single account, malformed, or not
+// checkable must be rejected — never silently diagnosed as the host (ops-visibility plan Task 5).
+describe('POST /api/diagnosis — account validation', () => {
+  const HOST = '123456789012';
+  const MEMBER = '111111111111';
+  // Same "no work" assertion the AWS_ACCOUNT_ID-unset case makes, plus the idempotency lookup:
+  // every rejection happens before the idempotency/report-creation block.
+  const expectNoWork = () => {
+    expect(reportForIdempotencyKey).not.toHaveBeenCalled();
+    expect(createReport).not.toHaveBeenCalled();
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(linkReportJob).not.toHaveBeenCalled();
+  };
+  const enqueuedPayload = () => (enqueueJob as any).mock.calls[0][1] as { account: string; scope: string };
+
+  beforeEach(() => {
+    (verifyUser as any).mockResolvedValue({ sub: 'u', email: 'u@x.io' });
+  });
+
+  it.each([
+    [{ account: MEMBER }, 400, 'account_not_registered', { rows: [] }],
+    [{ account: '__all__' }, 400, 'unsupported_account_scope', null],
+    [{ account: 'prod' }, 400, 'invalid_account', null],
+    [{ account: '12345' }, 400, 'invalid_account', null],
+    [{ account: 123 }, 400, 'invalid_account', null],
+    [{ account: 111111111111 }, 400, 'invalid_account', null],
+    [{ account: [MEMBER] }, 400, 'invalid_account', null],
+  ])('rejects %j instead of diagnosing the host', async (body, status, message, lookup) => {
+    if (lookup) poolQuery.mockResolvedValueOnce(lookup);
+    const res = await POST(req({ tier: 'mid', ...body }));
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ message });
+    // Only a well-formed 12-digit non-host id reaches the registry.
+    expect(poolQuery).toHaveBeenCalledTimes(lookup ? 1 : 0);
+    expectNoWork();
+  });
+
+  it('returns 503 when the account lookup fails', async () => {
+    poolQuery.mockRejectedValueOnce(new Error('db down'));
+    const res = await POST(req({ tier: 'mid', account: MEMBER }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ message: 'account_lookup_unavailable' });
+    expectNoWork();
+  });
+
+  it.each([[{}], [{ account: null }], [{ account: '' }], [{ account: 'self' }], [{ account: HOST }], [{ account: ` ${HOST} ` }]])(
+    'diagnoses the host for %j without a registry lookup',
+    async (body) => {
+      const res = await POST(req({ tier: 'mid', ...body }));
+      expect(res.status).toBe(202);
+      expect(poolQuery).not.toHaveBeenCalled();
+      expect(enqueuedPayload()).toMatchObject({ account: HOST, scope: 'self' });
+      expect(createReport).toHaveBeenCalledWith('mid', 'u', 'sonnet', expect.objectContaining({ account: HOST }));
+    },
+  );
+
+  it('diagnoses a registered, enabled member account', async () => {
+    poolQuery.mockResolvedValueOnce({ rows: [{ '?column?': 1 }] });
+    const res = await POST(req({ tier: 'mid', account: MEMBER }));
+    expect(res.status).toBe(202);
+    expect(poolQuery).toHaveBeenCalledWith(
+      expect.stringContaining('FROM accounts WHERE account_id = $1 AND enabled AND NOT is_host'),
+      [MEMBER],
+    );
+    expect(enqueuedPayload()).toMatchObject({ account: MEMBER, scope: MEMBER });
+    expect((reportForIdempotencyKey as any).mock.calls[0][0]).toContain(`:${MEMBER}:`);
+    expect(createReport).toHaveBeenCalledWith('mid', 'u', 'sonnet', expect.objectContaining({ account: MEMBER }));
   });
 });
 
