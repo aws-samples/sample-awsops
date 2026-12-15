@@ -251,6 +251,29 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
     expect((await pool.query('SELECT snapshot_id FROM service_topology_heads')).rows[0].snapshot_id).toBe(revised.snapshotId);
 
   });
+  it('publishes the same service relations when the infra graph adds structural and SG-reference edges', async () => {
+    await pool.query(`INSERT INTO inventory_resources(resource_type, resource_id, data, captured_at) VALUES
+      ('vpc','vpc-1','{}',$1), ('subnet','subnet-1','{"vpc_id":"vpc-1"}',$1),
+      ('security_group','sg-a','{"group_id":"sg-a","vpc_id":"vpc-1"}',$1),
+      ('security_group','sg-b',$2::jsonb,$1)`, [recent, JSON.stringify({ group_id: 'sg-b', vpc_id: 'vpc-1',
+      ip_permissions: [{ IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432, UserIdGroupPairs: [{ GroupId: 'sg-a' }] }] })]);
+    await pool.query(`UPDATE inventory_sync_runs SET row_count=CASE resource_type WHEN 'security_group' THEN 2 ELSE 1 END
+      WHERE resource_type IN ('vpc','subnet','security_group')`);
+    await hostParticipation();
+    await trace();
+    await build('infra');
+    await build('flow');
+    const context = await pool.query(`SELECT rel FROM topology_edges WHERE account_id='self' AND class='infra'
+      AND rel IN ('infra:belongs_to_vpc','infra:sg_allows')`);
+    expect(new Set(context.rows.map(r => r.rel))).toEqual(new Set(['infra:belongs_to_vpc', 'infra:sg_allows']));
+    const published = await rebuildServiceTopology(pool);
+    expect(published.outcome).toBe('published');
+    const kinds = (await pool.query('SELECT DISTINCT kind FROM service_topology_relations WHERE snapshot_id=$1',
+      [published.snapshotId])).rows.map(r => r.kind);
+    expect(kinds).toContain('calls');
+    expect(kinds).not.toContain('infra:belongs_to_vpc');
+    expect(kinds).not.toContain('infra:sg_allows');
+  });
   it('discovers configured ECS services with no trace and keeps identically named services in different clusters separate', async () => {
     const account='111111111111', region='us-east-1', base='arn:aws:ecs:'+region+':'+account+':cluster/';
     const original=process.env.HOST_ACCOUNT_ID;

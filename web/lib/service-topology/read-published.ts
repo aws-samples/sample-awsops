@@ -15,10 +15,14 @@ import { currentHead, digest, publishServiceTopology } from './store';
 import { boundPublication } from './publication-limit';
 import { projectPublished, type GraphRow, type GraphLink } from './published';
 import type { Manifest } from './snapshot';
+import { INFRA_CONTEXT_RELATIONS } from '../infra-topology';
 
 // The infra class's optional placement enrichment (OpenSearch, MSK) is not a required source here.
 export const SERVICE_INVENTORY_TYPES = [...new Set([...Object.keys(FLOW_INPUT_KEY), ...INFRA_BASE_TYPES, 'ecs_service'])].sort();
 const types = SERVICE_INVENTORY_TYPES;
+// The infra graph's structural and SG-reference context is not a service relation: it stays out of
+// the published service topology, whose relation count and bytes feed the trace overlay's completeness.
+export const SERVICE_EXCLUDED_RELATIONS: string[] = Object.values(INFRA_CONTEXT_RELATIONS);
 const classes = ['flow', 'infra', 'trace'] as const;
 const iso = (v: unknown): string | null => {
   const value = v instanceof Date ? v.valueOf() : typeof v === 'string' ? Date.parse(v) : NaN;
@@ -75,8 +79,8 @@ export async function rebuildServiceTopology(pool: Pool) {
       const links = await c.query(
         `SELECT source,target,rel,confidence,run_id,jsonb_build_object(
         'spanCount',meta->'spanCount','metricCount',meta->'metricCount') AS meta FROM topology_edges
-        WHERE account_id='self' AND class=$1 ORDER BY source,target,rel LIMIT 8001`,
-        [layer],
+        WHERE account_id='self' AND class=$1 AND rel <> ALL($2::text[]) ORDER BY source,target,rel LIMIT 8001`,
+        [layer, SERVICE_EXCLUDED_RELATIONS],
       );
       const generations = new Set([...nodes.rows, ...links.rows].map((r) => r.run_id));
       const capturedAt = iso(state.captured_at),

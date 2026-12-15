@@ -159,25 +159,11 @@ it.each(['cloudfront','route53','waf','apigatewayv2_api'])('joins scoped %s flow
   expect(projectPublished([rows[0],{...rows[1],region:'another-region'}],[],sources).entities).toHaveLength(2);
 });
 
-it('publishes the infra structural and SG-reference edges as relations without new required sources', async () => {
-  const { SERVICE_INVENTORY_TYPES } = await import('./read-published');
+it('keeps the infra context relations and optional placement sources out of the service topology', async () => {
+  const { SERVICE_INVENTORY_TYPES, SERVICE_EXCLUDED_RELATIONS } = await import('./read-published');
   const { INFRA_PLACEMENT_ENRICHMENT } = await import('../graph-inventory-read');
   for (const optional of INFRA_PLACEMENT_ENRICHMENT.filter((t) => t !== 'vpc_endpoint')) {
     expect(SERVICE_INVENTORY_TYPES).not.toContain(optional);
   }
-  const rows: GraphRow[] = [
-    { layer: 'infra', kind: 'subnet', id: 'subnet-a', label: 'subnet-a' },
-    { layer: 'infra', kind: 'vpc', id: 'vpc-1', label: 'vpc-1' },
-    { layer: 'infra', kind: 'sg', id: 'sg-a', label: 'sg-a' },
-    { layer: 'infra', kind: 'sg', id: 'sg-b', label: 'sg-b' },
-  ];
-  const snap = projectPublished(
-    rows,
-    [
-      { layer: 'infra', source: 'subnet-a', target: 'vpc-1', rel: 'infra:belongs_to_vpc', confidence: 'observed' },
-      { layer: 'infra', source: 'sg-a', target: 'sg-b', rel: 'infra:sg_allows', confidence: 'observed' },
-    ],
-    [source('infra')],
-  );
-  expect(snap.relations.map((r) => r.kind).sort()).toEqual(['infra:belongs_to_vpc', 'infra:sg_allows']);
+  expect([...SERVICE_EXCLUDED_RELATIONS].sort()).toEqual(['infra:belongs_to_vpc', 'infra:sg_allows']);
 });
