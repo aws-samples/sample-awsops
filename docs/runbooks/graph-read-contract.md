@@ -287,9 +287,13 @@ Flow and infra input allow 8192 rows within the same bounded read envelope. The 
 4000-node/8000-edge/8MiB graph limits. A source-proof or capacity failure retains last-good data.
 Before that check, an infra graph over a limit drops optional families whole, in order: SG-reference
 edges (`infra:sg_allows`), structural subnet/SG-to-VPC edges (`infra:belongs_to_vpc`), then the
-nested-placement enrichment nodes. Placement edges are never dropped, so the added context cannot
-withhold a graph that fit without it. The dropped families are recorded as private
-`details.optionalOmitted` and logged; they are not projected by the graph-state reader.
+nested-placement enrichment nodes. Placement edges are never dropped, so the added context does not
+push a graph that fit without it past the output limits. The dropped families are recorded as private
+`details.optionalOmitted` and logged; they are not projected by the graph-state reader. On the input
+side, the snapshot read keeps only SG rules that reference another group, and a group's reduced
+`ip_permissions`/`ip_permissions_egress` over 8KiB each is projected as null: that group's node carries
+`sgReferencesOmitted` and its references are left out instead of the row exceeding the 64KiB row limit.
+The reduced rules still count toward the aggregate 8MiB projected-input budget.
 All listed sources feed the builders: a failed/missing source cannot be dropped to authorize replacement,
 and elapsed retentions never authorize an unproven sweep. Larger generations need a separately reviewed capacity path.
 

@@ -26,6 +26,10 @@ const INFRA_FIELDS = ['vpc_id', 'subnet_id', 'subnet_ids', 'vpc_subnet_ids', 'su
 // Infra-only inputs, each reduced in SQL to the identifiers buildInfraGraph reads: SG rules keep
 // only group references (no CIDRs or descriptions), OpenSearch/MSK keep only VPC, subnet and SG ids.
 const INFRA_ONLY_FIELDS = ['owner_id', 'ip_permissions', 'ip_permissions_egress', 'vpc_options', 'provisioned'];
+/** Per-field bound on a group's reduced SG-reference rules. A larger set is projected as JSON null
+ *  (references unknown) so one group's optional context never withholds the core security_group
+ *  source under the per-row and aggregate input budgets. */
+export const MAX_SG_REFERENCE_BYTES = 8192;
 // Flow joins and safe display fields consumed by buildFlowGraph; unused provider blobs
 // must not exhaust the transfer budget or override authoritative identity columns.
 const FLOW_FIELDS = [...INFRA_FIELDS, 'name', 'arn', 'dns_name', 'domain_name', 'aliases', 'origins', 'web_acl_id',
@@ -141,6 +145,7 @@ async function inventorySnapshotFromClient(client: PoolClient, cls: GraphClass, 
             ELSE item END ORDER BY ordinal), '[]'::jsonb)
            FROM jsonb_array_elements(value) WITH ORDINALITY AS targets(item,ordinal))
         WHEN key IN ('ip_permissions','ip_permissions_egress') THEN CASE WHEN jsonb_typeof(value)='array' THEN
+          (SELECT CASE WHEN octet_length(reduced::text) <= ${MAX_SG_REFERENCE_BYTES} THEN reduced ELSE 'null'::jsonb END FROM
           (SELECT coalesce(jsonb_agg(jsonb_build_object('IpProtocol',item->'IpProtocol','FromPort',item->'FromPort',
               'ToPort',item->'ToPort','UserIdGroupPairs',(SELECT coalesce(jsonb_agg(jsonb_build_object(
                 'GroupId',pair->'GroupId','UserId',pair->'UserId') ORDER BY pn), '[]'::jsonb)
@@ -148,7 +153,7 @@ async function inventorySnapshotFromClient(client: PoolClient, cls: GraphClass, 
                 WHERE jsonb_typeof(pair)='object')) ORDER BY ordinal), '[]'::jsonb)
            FROM jsonb_array_elements(value) WITH ORDINALITY AS rules(item,ordinal)
            WHERE CASE WHEN jsonb_typeof(item->'UserIdGroupPairs')='array'
-             THEN jsonb_array_length(item->'UserIdGroupPairs') > 0 ELSE false END)
+             THEN jsonb_array_length(item->'UserIdGroupPairs') > 0 ELSE false END) AS bounded(reduced))
           ELSE '[]'::jsonb END
         WHEN key='vpc_options' THEN CASE WHEN jsonb_typeof(value)='object' THEN jsonb_strip_nulls(jsonb_build_object(
           'VPCId',value->'VPCId','SubnetIds',value->'SubnetIds','SecurityGroupIds',value->'SecurityGroupIds'))

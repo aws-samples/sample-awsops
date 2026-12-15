@@ -116,6 +116,9 @@ export function buildInfraGraph(input: InfraInput, account = 'self'): InfraGraph
     addNode(identity('sg', str(g.resource_id), g), 'sg', nameOf(g), {
       ...metadata('sg', str(g.resource_id), g),
       default: str((g.data as Row)?.group_name) === 'default',
+      // The snapshot read projects an oversized rule set as null: this group's references are unknown.
+      ...((g.data as Row)?.ip_permissions === null || (g.data as Row)?.ip_permissions_egress === null
+        ? { sgReferencesOmitted: true } : {}),
     });
   }
 

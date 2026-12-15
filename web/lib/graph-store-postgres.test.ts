@@ -927,6 +927,25 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
       AND rel='infra:in_vpc' AND source LIKE 'opensearch:%'`);
     expect(placed.rows.map(r => r.target)).toEqual([expect.stringMatching(/^vpc:/)]);
   });
+  it('publishes the infra graph when one security group references more groups than the per-row budget holds', async () => {
+    await seed('infra');
+    // About 2,000 referenced groups: the reduced rule set alone would exceed the 64KiB row limit.
+    const pairs = Array.from({ length: 2000 }, (_, i) => ({ GroupId: `sg-${String(i).padStart(17, '0')}`, UserId: '111111111111' }));
+    await pool.query(`INSERT INTO inventory_resources(resource_type, resource_id, data, captured_at)
+      VALUES ('security_group','sg-wide',$1::jsonb,$2), ('security_group','sg-peer',$3::jsonb,$2)`, [
+      JSON.stringify({ group_id: 'sg-wide', vpc_id: 'one', ip_permissions: [{ IpProtocol: 'tcp', FromPort: 443, ToPort: 443,
+        UserIdGroupPairs: [{ GroupId: 'sg-peer' }, ...pairs] }] }), recent,
+      JSON.stringify({ group_id: 'sg-peer', vpc_id: 'one', ip_permissions: [{ IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432,
+        UserIdGroupPairs: [{ GroupId: 'sg-wide' }] }] })]);
+    await pool.query("UPDATE inventory_sync_runs SET row_count=2 WHERE resource_type='security_group'");
+    await hostParticipation();
+    expect((await build('infra')).published).toBe(1);
+    const wide = await pool.query(`SELECT meta FROM topology_nodes WHERE account_id='self' AND class='infra' AND id LIKE 'sg:%sg-wide'`);
+    expect(wide.rows[0].meta).toMatchObject({ sgReferencesOmitted: true });
+    // The bounded peer still contributes its own reference; the oversized side is left out.
+    const refs = await pool.query(`SELECT source, target FROM topology_edges WHERE account_id='self' AND class='infra' AND rel='infra:sg_allows'`);
+    expect(refs.rows).toEqual([{ source: expect.stringMatching(/sg-wide$/), target: expect.stringMatching(/sg-peer$/) }]);
+  });
   it('projects unused flow fields before byte limits while preserving its real graph inputs', async () => {
     await seed('flow');
     await pool.query(`UPDATE inventory_resources SET data=data || jsonb_build_object(

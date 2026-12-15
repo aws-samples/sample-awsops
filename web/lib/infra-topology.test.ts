@@ -188,6 +188,14 @@ describe('buildInfraGraph', () => {
 });
 
 describe('network context and nested placement', () => {
+  it('marks a group whose reduced rule set the snapshot read left out', () => {
+    const g = buildInfraGraph({ resources: [], vpcs: [], subnets: [], securityGroups: [
+      { resource_type: 'security_group', resource_id: 'sg-wide', region: 'r', data: { ip_permissions: null, ip_permissions_egress: [] } },
+      { resource_type: 'security_group', resource_id: 'sg-ok', region: 'r', data: { ip_permissions: [] } },
+    ] });
+    expect(g.nodes.find(n => n.id.endsWith('sg-wide'))?.meta).toMatchObject({ sgReferencesOmitted: true });
+    expect(g.nodes.find(n => n.id.endsWith('sg-ok'))?.meta?.sgReferencesOmitted).toBeUndefined();
+  });
   const A = '111111111111', R = 'ap-northeast-2';
   const inv = (resource_type: string, resource_id: string, data: Record<string, unknown>) =>
     ({ resource_type, resource_id, account_id: A, region: R, data });

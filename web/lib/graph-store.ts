@@ -62,8 +62,9 @@ interface GEdge { source: string; target: string; rel: string; confidence: strin
 export const GRAPH_LIMITS = { nodes: 4000, edges: 8000, bytes: 8 * 1024 * 1024 } as const;
 const fitsLimits = (g: { nodes: unknown[]; edges: unknown[] }) => g.nodes.length <= GRAPH_LIMITS.nodes
   && g.edges.length <= GRAPH_LIMITS.edges && Buffer.byteLength(JSON.stringify(g)) <= GRAPH_LIMITS.bytes;
-/** Optional infra families, dropped whole in this order when a graph would exceed the bound, so
- *  context added on top of placement never withholds a graph that the placement alone fits. */
+/** Optional infra families, dropped whole in this order when a graph would exceed the output bound,
+ *  so context added on top of placement never pushes a graph that placement alone fits past it.
+ *  The input side is bounded separately (graph-inventory-read MAX_SG_REFERENCE_BYTES). */
 export const INFRA_OPTIONAL_FAMILIES = ['sg_allows', 'vpc_structure', 'placement_enrichment'] as const;
 export function fitInfraGraph<N extends { id: string; kind: string }, E extends { source: string; target: string; rel: string }>(
   graph: { nodes: N[]; edges: E[] }): { nodes: N[]; edges: E[]; omitted: string[] } {
