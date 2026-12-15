@@ -73,7 +73,7 @@ export default function InfraMapView({ query }: { query: string }) {
         {busy && <span>{tt('불러오는 중…')}</span>}
         {failed.length > 0 && <span className="text-red-600">{tt('조회 실패:')} {failed.join(', ')}</span>}
         {capped.length > 0 && <span className="text-amber-600">{tt('500행 초과로 일부만 표시:')} {capped.join(', ')}</span>}
-        {unresolved > 0 && <span className="text-amber-600">{tt('서브넷 행을 불러오지 못해 VPC 아래 표시한 리소스')}: {unresolved}</span>}
+        {unresolved > 0 && <span className="text-amber-600">{tt('서브넷 행을 일부 또는 전부 불러오지 못한 리소스')}: {unresolved}</span>}
         {graph && <span>{tt(`노드 ${graph.nodes.length.toLocaleString()} · 엣지 ${graph.edges.length.toLocaleString()}`)}</span>}
         {graph && <MapLegend graph={graph} theme={theme} />}
         {graph && graph.nodes.length === 0 && !busy && <span>{tt('표시할 네트워크 리소스가 없습니다 (인벤토리 sync 확인).')}</span>}

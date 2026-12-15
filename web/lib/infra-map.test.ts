@@ -169,6 +169,17 @@ describe('buildInfraMap', () => {
     // RDS names no subnet by design: a VPC-level placement is not a cut.
     expect(node(nid('rds', 'db-1')).subnetUnresolved).toBeUndefined();
   });
+
+  it('marks a multi-subnet load balancer when only some of its subnet rows loaded', () => {
+    const g = buildInfraMap({ ...empty(),
+      vpc: [row('vpc-a')], subnet: [row('subnet-a', { vpc_id: 'vpc-a' })],
+      alb: [row('lb-1', { vpc_id: 'vpc-a', availability_zones: [{ SubnetId: 'subnet-a' }, { SubnetId: 'subnet-cut-by-limit' }] })],
+    });
+    const lb = g.nodes.find((n) => n.id === nid('alb', 'lb-1'))!;
+    expect(lb.subnetUnresolved).toBe(true);
+    expect(g.edges).toContainEqual({ source: nid('subnet', 'subnet-a'), target: lb.id });
+    expect(g.edges).not.toContainEqual({ source: nid('vpc', 'vpc-a'), target: lb.id });
+  });
 });
 
 describe('highlightClosure', () => {

@@ -73,6 +73,7 @@ export function fitInfraGraph<N extends { id: string; kind: string }, E extends 
   const optionalKinds = new Set(INFRA_PLACEMENT_ENRICHMENT);
   for (const family of INFRA_OPTIONAL_FAMILIES) {
     if (fitsLimits({ nodes, edges })) break;
+    const before = nodes.length + edges.length;
     if (family === 'sg_allows') edges = edges.filter(e => e.rel !== INFRA_CONTEXT_RELATIONS.sgAllows);
     else if (family === 'vpc_structure') edges = edges.filter(e => e.rel !== INFRA_CONTEXT_RELATIONS.vpc);
     else {
@@ -80,7 +81,8 @@ export function fitInfraGraph<N extends { id: string; kind: string }, E extends 
       nodes = nodes.filter(n => !dropped.has(n.id));
       edges = edges.filter(e => !dropped.has(e.source) && !dropped.has(e.target));
     }
-    omitted.push(family);
+    // Only a family that actually had members is reported as omitted.
+    if (nodes.length + edges.length < before) omitted.push(family);
   }
   return { nodes, edges, omitted };
 }

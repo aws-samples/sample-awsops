@@ -69,7 +69,7 @@ export function buildInfraMap(input: InfraMapInput): MapGraph {
     },
   };
   const nodeIds = new Set<string>();
-  /** One node per owner-qualified id: the first copy (sorted) wins, later copies only add their scope. */
+  /** One node per owner-qualified id: the first copy (sorted) wins and later copies are dropped. */
   const pushNode = (n: MapNode) => { if (!nodeIds.has(n.id)) { nodeIds.add(n.id); nodes.push(n); } };
   const scopeKey = (r: InvRow, raw: string) => `${collector(r)}|${r.region ?? ''}|${raw}`;
   // raw AWS id, scoped to the collecting account+region → owner-qualified node id
@@ -168,14 +168,15 @@ export function buildInfraMap(input: InfraMapInput): MapGraph {
       node.status = str(d.status) === 'available' ? 'ok' : 'warn';
     }
     nodes.push(node);
-    let linked = false;
+    let linked = false, missing = false;
     for (const s of c.subnets) {
       const sn = subnetNode.get(scopeKey(c.r, s));
-      if (sn) { edges.push({ source: sn, target: id }); linked = true; }
+      if (sn) { edges.push({ source: sn, target: id }); linked = true; } else missing = true;
     }
+    // A resource naming a subnet we did not load is drawn under the subnets that did load (or its
+    // VPC when none did), and says so: a multi-subnet load balancer can lose only some of them.
+    if (missing) markUnresolved(node);
     if (!linked) {
-      // A resource that names a subnet we did not load is not a VPC-level resource: say so.
-      if (c.subnets.length) markUnresolved(node);
       const v = vpcNode.get(scopeKey(c.r, c.vpc));
       if (v) edges.push({ source: v, target: id });
     }

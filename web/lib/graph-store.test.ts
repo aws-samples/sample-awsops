@@ -221,7 +221,8 @@ describe('infra optional families and the publication bound', () => {
       ...Array.from({ length: 200 }, (_, i) => node(`opensearch:d${i}`, 'opensearch'))];
     const edges = [edge('opensearch:d0', 'vpc:v', 'infra:in_vpc'), ...placement(2)];
     const fitted = fitInfraGraph({ nodes, edges });
-    expect(fitted.omitted).toEqual(['sg_allows', 'vpc_structure', 'placement_enrichment']);
+    // The graph had no SG-reference or structural edges, so only the enrichment family is reported.
+    expect(fitted.omitted).toEqual(['placement_enrichment']);
     expect(fitted.nodes).toHaveLength(3900);
     expect(fitted.edges).toEqual(placement(2));
   });
