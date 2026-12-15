@@ -71,7 +71,22 @@ export function projectPublished(
   const entities = new Map<string, Entity>(),
     refs = new Map<string, string>();
   const relations = new Map<string, Relation>();
+  // Entities whose placement already comes from a current source. Until one does, placement is
+  // provisional: the first current row replaces it, so a non-current layer never supplies the scope
+  // shown on an entity that another layer keeps current, whatever the row order.
+  const placedCurrent = new Set<string>();
+  const place = (e: Entity, r: GraphRow, fill: boolean) => {
+    const set = <K extends 'region' | 'vpc' | 'cluster' | 'namespace' | 'ownerReason'>(k: K, v: string | null) => {
+      if (!fill || e[k] === null) e[k] = v;
+    };
+    set('region', safe(r.region, 64));
+    set('vpc', safe(r.vpc));
+    set('cluster', safe(r.cluster));
+    set('namespace', safe(r.namespace));
+    set('ownerReason', r.layer === 'inventory' && r.kind === 'eni' ? safe(r.ownerReason, 64) : null);
+  };
   for (const r of rows) {
+    const current = qualified.has(r.layer) || (r.layer === 'inventory' && qualified.has('inventory:' + r.nativeKind));
     // Only stored inventory/configuration producers share a native identity namespace.
     // Telemetry claims, display targets and inferred owners keep their source-local ID.
     // The native key comes from the scoped host read itself. A stale, partial, capped or retained
@@ -92,18 +107,16 @@ export function projectPublished(
     if (prior) {
       if (!prior.layers.includes(r.layer)) prior.layers.push(r.layer);
       prior.evidenceRefs.push(JSON.stringify([r.layer, r.id]));
-      // The first row's placement wins. A later layer fills only fields the first one lacked, and only
-      // when its own source is current, so a non-current layer never supplies the displayed scope.
-      if (qualified.has(r.layer) || (r.layer === 'inventory' && qualified.has('inventory:' + r.nativeKind))) {
-        prior.region ??= safe(r.region, 64);
-        prior.vpc ??= safe(r.vpc);
-        prior.cluster ??= safe(r.cluster);
-        prior.namespace ??= safe(r.namespace);
-        if (r.layer === 'inventory' && r.kind === 'eni') prior.ownerReason ??= safe(r.ownerReason, 64);
-      }
+      // Rows of the same standing (current or not) fill only fields still missing; the first current
+      // row replaces provisional placement read from non-current rows.
+      if (current && !placedCurrent.has(id)) {
+        place(prior, r, false);
+        placedCurrent.add(id);
+      } else if (current || !placedCurrent.has(id)) place(prior, r, true);
       continue;
     }
     const measure = spanMeasurements(r.layer === 'trace' && r.kind === 'service' ? r.meta : {});
+    if (current) placedCurrent.add(id);
     entities.set(id, {
       id,
       kind: native ? r.nativeKind! : r.kind,

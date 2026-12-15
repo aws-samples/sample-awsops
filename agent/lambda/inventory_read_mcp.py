@@ -97,13 +97,13 @@ def _service_coverage_note(view):
     """Classify a service view's gaps and sources so 'partial' is not read as a failed collection."""
     gaps = [g for g in (view.get("gaps") or []) if isinstance(g, str)]
     extra = [g for g in gaps if g not in SERVICE_BASELINE_GAPS]
-    degraded = [s.get("sourceId") for s in (view.get("sources") or []) if isinstance(s, dict) and (
+    degraded = [str(s.get("sourceId") or "unknown") for s in (view.get("sources") or []) if isinstance(s, dict) and (
         s.get("stale") or s.get("retained") or s.get("capped") or s.get("status") not in ("ok", "empty"))]
     if not extra and not degraded:
         return ("Only the standing baseline gaps apply (NFM flows and live Kubernetes ownership are not "
                 "collected); status 'partial' does not indicate a failed or stale source.")
     return ("Degraded coverage. Non-baseline gaps: " + (", ".join(extra[:20]) or "none")
-            + ". Sources that are not current: " + (", ".join(str(d) for d in degraded[:20]) or "none")
+            + ". Sources that are not current: " + (", ".join(degraded[:20]) or "none")
             + ". Elements read only from these sources are not current; projection_limit gaps count "
             "entities and relations omitted at publication.")
 

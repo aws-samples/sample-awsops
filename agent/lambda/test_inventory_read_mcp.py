@@ -1890,6 +1890,7 @@ class TestServiceProjection(unittest.TestCase):
         self.assertIn("Non-baseline gaps: trace:retained, projection_limit:entities_omitted=5.", note)
         self.assertIn("Sources that are not current: trace.", note)
         self.assertNotIn("nfm:not_collected", note)
+        self.assertIn("unknown", inv._service_coverage_note({"gaps": [], "sources": [{"status": "failed"}]}))
 
     def test_baseline_gaps_mirror_the_web_publication_contract(self):
         source = (Path(__file__).resolve().parents[2] / "web/lib/service-topology/snapshot.ts").read_text()

@@ -174,3 +174,21 @@ it('does not claim a single match when the search page is bounded', async () => 
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(screen.queryByText('검색과 일치하는 노드가 하나뿐이라 그 노드와 연결 관계를 표시합니다.')).toBeNull();
 });
+
+it('does not claim a single match on the last page of a multi-page search', async () => {
+  const fetcher = serve(
+    body({}),
+    body({ entities: [entity('a', 'orders'), entity('b', 'orders-worker')], nextCursor: 200 }),
+    body({ entities: [entity('c', 'orders-cron')], nextCursor: null }),
+  );
+  render(<ServiceTopologyView supported/>);
+  await screen.findByText(/그래프 시점:/);
+  fireEvent.change(screen.getByRole('textbox', { name: '서비스 검색' }), { target: { value: 'orders' } });
+  fireEvent.click(screen.getByRole('button', { name: '검색' }));
+  fireEvent.click(await screen.findByRole('button', { name: '다음' }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  await screen.findByRole('button', { name: 'orders-cron · service' });
+  expect(new URL(fetcher.mock.calls[2][0], 'http://local').searchParams.get('cursor')).toBe('200');
+  expect(screen.queryByText('검색과 일치하는 노드가 하나뿐이라 그 노드와 연결 관계를 표시합니다.')).toBeNull();
+  expect(screen.getByText(/검색 결과는 일치하는 노드만 표시하며/)).toBeTruthy();
+});

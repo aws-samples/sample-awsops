@@ -67,7 +67,7 @@ it.each([
   ['capped', { capped: true }],
   ['retained', { retained: true }],
 ])('keeps one native entity and discloses the flow layer when its manifest is %s', (name, over) => {
-  const alb = (layer: 'flow' | 'inventory', id: string): GraphRow => ({
+  const alb = (layer: 'flow' | 'inventory', id: string, vpc?: string, cluster?: string): GraphRow => ({
     layer,
     id,
     kind: 'alb',
@@ -75,25 +75,36 @@ it.each([
     region: 'us-east-1',
     nativeKind: 'alb',
     nativeId: 'web',
-    ...(layer === 'flow' ? { vpc: 'vpc-1' } : {}),
+    vpc,
+    cluster,
   });
-  const snap = projectPublished(
-    [alb('inventory', '["alb","us-east-1","web"]'), alb('flow', 'alb:arn')],
+  const flow = { ...source('flow'), ...over },
+    inventory = { ...source('inventory'), sourceId: 'inventory:alb' };
+  // The publisher emits flow/infra/trace rows before inventory rows; check that order and its reverse.
+  for (const order of ['flow-first', 'inventory-first']) {
+    const rows = [alb('flow', 'alb:arn', 'vpc-old', 'old-cluster'), alb('inventory', '["alb","us-east-1","web"]', 'vpc-new')];
+    const snap = projectPublished(order === 'flow-first' ? rows : rows.reverse(), [], [flow, inventory]);
+    expect(snap.entities).toHaveLength(1);
+    expect(snap.entities[0].layers).toEqual(['flow', 'inventory']);
+    // The current inventory row supplies placement; the non-current flow row supplies none of it,
+    // not even the field the current row lacks.
+    expect(snap.entities[0]).toMatchObject({ vpc: 'vpc-new', cluster: null });
+    expect(snap.gaps).toContain('flow:' + (name === 'partial' ? 'partial' : name === 'stale' ? 'stale_or_unknown' : name));
+  }
+  // With both sources current, a later row fills only what the first lacked.
+  const healthy = projectPublished(
+    [alb('flow', 'alb:arn', undefined, 'blue'), alb('inventory', '["alb","us-east-1","web"]', 'vpc-new')],
     [],
-    [{ ...source('flow'), ...over }, { ...source('inventory'), sourceId: 'inventory:alb' }],
+    [source('flow'), inventory],
   );
-  expect(snap.entities).toHaveLength(1);
-  expect(snap.entities[0].layers).toEqual(['flow', 'inventory']);
-  // A non-current layer never supplies placement the current row lacked.
-  expect(snap.entities[0].vpc).toBeNull();
-  expect(snap.gaps).toContain('flow:' + (name === 'partial' ? 'partial' : name === 'stale' ? 'stale_or_unknown' : name));
-  // The same row from a current flow source fills it.
-  const current = projectPublished(
-    [alb('inventory', '["alb","us-east-1","web"]'), alb('flow', 'alb:arn')],
+  expect(healthy.entities[0]).toMatchObject({ vpc: 'vpc-new', cluster: 'blue' });
+  // With no current layer, the first non-current row's placement is kept (the entity is shown as not current).
+  const none = projectPublished(
+    [alb('flow', 'alb:arn', 'vpc-old'), alb('inventory', '["alb","us-east-1","web"]')],
     [],
-    [source('flow'), { ...source('inventory'), sourceId: 'inventory:alb' }],
+    [flow, { ...inventory, stale: true }],
   );
-  expect(current.entities[0].vpc).toBe('vpc-1');
+  expect(none.entities[0].vpc).toBe('vpc-old');
 });
 
 it('connects each trace pair only to its exact host infra endpoints and never fans out same-service dependencies', () => {

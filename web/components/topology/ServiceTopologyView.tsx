@@ -97,6 +97,7 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
         if (
           q &&
           !focus &&
+          offset === 0 &&
           Array.isArray(body.entities) &&
           body.entities.length === 1 &&
           body.nextCursor == null &&
@@ -116,6 +117,7 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
         if (!ac.signal.aborted) setMessage('서비스 그래프를 읽을 수 없습니다.');
       });
     return () => ac.abort();
+    // offset, q and focus are part of url.
   }, [url, revision, supported]);
   const health = useMemo(() => {
     const sources = view?.sources ?? [],
