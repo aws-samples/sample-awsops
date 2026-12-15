@@ -47,13 +47,46 @@ it('merges qualified configuration identities, preserves claim separation and re
   expect(snap.entities.find((e) => e.layers.length === 2)?.layers).toEqual(['infra', 'inventory']);
   expect(snap.entities.find((e) => e.kind === 'runtime')?.claim).toBe(true);
   expect(snap.relations[0].spanCount).toBe(17);
-  expect(
-    projectPublished(
-      rows,
-      [],
-      sources.map((s) => ({ ...s, stale: true })),
-    ).entities,
-  ).toHaveLength(4);
+  // A stale source keeps the native key it read; only the currency claim weakens, and the layer is
+  // disclosed as non-current through its gap instead of splitting the resource into two entities.
+  const stale = projectPublished(
+    rows,
+    [],
+    sources.map((s) => ({ ...s, stale: true })),
+  );
+  expect(stale.entities).toHaveLength(3);
+  expect(stale.entities.find((e) => e.layers.length === 2)?.layers).toEqual(['infra', 'inventory']);
+  expect(stale.gaps).toEqual(
+    expect.arrayContaining(['inventory:stale_or_unknown', 'infra:stale_or_unknown', 'trace:stale_or_unknown']),
+  );
+});
+
+it.each([
+  ['stale', { stale: true }],
+  ['partial', { status: 'partial' as const }],
+  ['capped', { capped: true }],
+  ['retained', { retained: true }],
+])('keeps one native entity and discloses the flow layer when its manifest is %s', (name, over) => {
+  const alb = (layer: 'flow' | 'inventory', id: string): GraphRow => ({
+    layer,
+    id,
+    kind: 'alb',
+    label: 'web',
+    region: 'us-east-1',
+    nativeKind: 'alb',
+    nativeId: 'web',
+    ...(layer === 'flow' ? { vpc: 'vpc-1' } : {}),
+  });
+  const snap = projectPublished(
+    [alb('inventory', '["alb","us-east-1","web"]'), alb('flow', 'alb:arn')],
+    [],
+    [{ ...source('flow'), ...over }, { ...source('inventory'), sourceId: 'inventory:alb' }],
+  );
+  expect(snap.entities).toHaveLength(1);
+  expect(snap.entities[0].layers).toEqual(['flow', 'inventory']);
+  // Placement the first row lacked is filled from the later layer instead of being dropped.
+  expect(snap.entities[0].vpc).toBe('vpc-1');
+  expect(snap.gaps).toContain('flow:' + (name === 'partial' ? 'partial' : name === 'stale' ? 'stale_or_unknown' : name));
 });
 
 it('connects each trace pair only to its exact host infra endpoints and never fans out same-service dependencies', () => {

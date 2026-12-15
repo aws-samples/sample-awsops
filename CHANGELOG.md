@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - AI chat ECS and EKS lookups: listing ECS services scans every cluster through pagination and reports unhealthy services, and any cluster it could not read, explicitly instead of stopping at the first page. EKS cluster details include managed node group status, and a cluster or node group that could not be read is marked unassessed rather than shown as empty.
 - AI Diagnosis metric evidence: every metric summary names its statistic, aggregation period and 14-day window, including metrics with no datapoints, so a reported value is never read as a different statistic or time range.
+- Unified service lens: one AWS resource stays one node when its request-flow or infrastructure graph is stale, partial, capped or retained, instead of splitting into unrelated copies; that layer is marked not current. The view names sources that are not current, gaps beyond the standing NFM and Kubernetes-ownership limits, and entities or relations omitted by the publication limit outside the collapsed source list, and dims nodes and relations read only from such sources. A single search match opens with its callers and dependencies, other searches state that relations are omitted, same-named services show their cluster and namespace or an unknown scope, and a truncated service list says so. The AI service read adds the same coverage note. Manual publication fails without a 12-digit HOST_ACCOUNT_ID and reports running ECS service tasks it could not link to the host account.
 - AI Diagnosis account selection: a diagnosis request for an unregistered, disabled or malformed account, or for all accounts at once, is rejected with a 400, and an account lookup failure returns a 503, instead of silently diagnosing the host account. A rejected request creates no report and no job; omitting the account or sending it as null still diagnoses the host.
 
 ## [0.11.0] - 2026-11-26
@@ -742,6 +743,7 @@ First release of the **v2 line** (versioned independently from the v1 1.x line, 
 
 - AI 채팅 ECS·EKS 조회: ECS 서비스 목록이 첫 페이지에서 멈추지 않고 페이지네이션으로 모든 클러스터를 훑으며, 비정상 서비스와 읽지 못한 클러스터를 명시합니다. EKS 클러스터 상세에는 관리형 노드 그룹 상태가 포함되고, 읽지 못한 클러스터나 노드 그룹은 빈 목록이 아니라 미평가로 표시합니다.
 - AI 진단 metric 근거: 모든 metric 요약에 통계 종류, 집계 주기, 14일 조회 기간을 표기합니다. 데이터 포인트가 없는 metric도 마찬가지여서, 보고된 값을 다른 통계나 기간의 값으로 오해하지 않습니다.
+- 통합 서비스 렌즈: 요청 흐름·인프라 그래프가 오래됐거나, 일부만 수집됐거나, 상한에 도달했거나, 이전 결과로 유지된 경우에도 같은 AWS 리소스가 서로 무관한 여러 노드로 갈라지지 않고 한 노드로 남으며, 해당 레이어는 최신 아님으로 표시합니다. 접힌 수집 범위 목록 밖에서 최신이 아닌 소스, 상시 NFM·Kubernetes 소유권 한계 외의 수집 공백, 발행 한도로 생략된 노드·관계 수를 보여 주고, 그런 소스에서만 읽은 노드와 관계는 흐리게 표시합니다. 검색 결과가 하나면 호출자·의존 대상과 함께 열고, 그 밖의 검색은 연결 관계가 생략됨을 알립니다. 이름이 같은 서비스는 클러스터·네임스페이스 또는 범위 미확인을 함께 표시하고, 서비스 목록이 잘리면 그 사실을 알립니다. AI 서비스 조회에도 같은 수집 범위 안내를 덧붙입니다. 수동 발행은 12자리 HOST_ACCOUNT_ID가 없으면 실패하고, host 계정에 연결하지 못한 실행 중 ECS 서비스 태스크를 수집 공백으로 보고합니다.
 - AI 진단 계정 선택: 등록되지 않았거나 비활성화됐거나 형식이 틀린 계정, 또는 전체 계정을 한 번에 지정한 진단 요청은 host 계정을 조용히 진단하지 않고 400으로 거부합니다. 계정 조회가 실패하면 503을 돌려줍니다. 거부된 요청은 리포트와 job을 만들지 않고, 계정을 지정하지 않거나 null로 보내면 지금처럼 host 계정을 진단합니다.
 
 ## [0.11.0] - 2026-11-26

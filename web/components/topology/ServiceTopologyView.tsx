@@ -7,12 +7,32 @@ import { useI18n } from '@/components/shell/LanguageProvider';
 import PageHeader from '@/components/ui/PageHeader';
 import { layoutFlow } from '@/lib/flow-layout';
 import { useTheme } from '@/lib/use-theme';
-import type { Entity, Relation } from '@/lib/service-topology/snapshot';
+import { BASELINE_SNAPSHOT_GAPS, type Entity, type Relation } from '@/lib/service-topology/snapshot';
 const Canvas = dynamic(() => import('@xyflow/react').then((m) => m.ReactFlow), { ssr: false });
 const lenses = { service: '서비스 맵', entry: '요청 흐름', placement: '인프라 배치', evidence: '관측 근거' };
 type Lens = keyof typeof lenses;
+type Source = View['sources'][number];
+const SELECT_LIMIT = 50;
+const current = (s: Source) => ['ok', 'empty'].includes(s.status) && !s.stale && !s.retained && !s.capped;
+/** Sources that vouch for one layer of an entity. Inventory is tracked per resource type, read from the
+ *  inventory evidence reference (["inventory", '["type","region","id"]']): a merged entity keeps the
+ *  first layer's kind, which can differ from the inventory type (tg/target_group, sg/security_group). */
+const layerSources = (e: Entity, layer: string) => {
+  if (layer !== 'inventory') return [layer];
+  const types = (e.evidenceRefs ?? []).flatMap((ref) => {
+    try {
+      const [refLayer, id] = JSON.parse(ref);
+      const [type] = refLayer === 'inventory' ? JSON.parse(id) : [];
+      return typeof type === 'string' ? ['inventory:' + type] : [];
+    } catch {
+      return [];
+    }
+  });
+  return types.length ? types : ['inventory:' + e.kind];
+};
 interface View {
   snapshotId: string;
+  status?: string;
   builtAt: string;
   entities: Entity[];
   relations: Relation[];
@@ -40,7 +60,8 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
     [pin, setPin] = useState('');
   const [revision, refresh] = useState(0),
     [view, setView] = useState<View | null>(null),
-    [message, setMessage] = useState('');
+    [message, setMessage] = useState(''),
+    [autoFocused, setAutoFocused] = useState('');
   const url = useMemo(() => {
     const params = new URLSearchParams({ lens, q, focus, cursor: String(offset) });
     if (pin) params.set('snapshot', pin);
@@ -71,6 +92,17 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
           return;
         }
         setMessage('');
+        // Search returns matching nodes only. A single match is opened in focus, which also
+        // returns its callers and dependencies.
+        if (q && !focus && Array.isArray(body.entities) && body.entities.length === 1) {
+          const id = String(body.entities[0].id);
+          setAutoFocused(id);
+          setPin(body.snapshotId);
+          setFocus(id);
+          setQ('');
+          setOffset(0);
+          return;
+        }
         setView(body);
       })
       .catch(() => {
@@ -78,10 +110,30 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
       });
     return () => ac.abort();
   }, [url, revision, supported]);
+  const health = useMemo(() => {
+    const sources = view?.sources ?? [],
+      gaps = view?.gaps ?? [];
+    const limit = (name: string) => {
+      const hit = gaps.find((g) => g.startsWith('projection_limit:' + name + '='));
+      return hit ? Number(hit.split('=')[1]) || 0 : 0;
+    };
+    return {
+      currentSources: new Set(sources.filter(current).map((s) => s.sourceId)),
+      degraded: sources.filter((s) => !current(s)),
+      extraGaps: gaps.filter((g) => !BASELINE_SNAPSHOT_GAPS.includes(g) && !g.startsWith('projection_limit:')),
+      limit: { entities: limit('entities_omitted'), relations: limit('relations_omitted') },
+    };
+  }, [view]);
+  // An element is non-current when no layer it was read from comes from a current source.
+  const old = (e: Entity | undefined) =>
+    !e || !e.layers.some((l) => layerSources(e, l).some((id) => health.currentSources.has(id)));
+  const scopeOf = (n: Entity) =>
+    [n.cluster?.split('/').at(-1), n.namespace].filter(Boolean).join('/') || n.region || tt('범위 미확인');
   const graph = useMemo(() => {
     const positions = new Map(
       layoutFlow({ nodes: view?.entities ?? [], edges: view?.relations ?? [] }).map((p) => [p.id, p]),
     );
+    const byId = new Map((view?.entities ?? []).map((e) => [e.id, e]));
     return {
       nodes: (view?.entities ?? []).map((e) => ({
         id: e.id,
@@ -90,10 +142,11 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
         targetPosition: Position.Left,
         data: {
           label: (
-            <div className="truncate text-left" title={e.label}>
+            <div className="truncate text-left" title={e.label + ' · ' + scopeOf(e)}>
               <strong>{e.label}</strong>
               <br />
-              {e.kind} · {e.claim ? tt('텔레메트리 주장') : e.layers.join(' + ')}
+              {old(e) && tt('최신 아님') + ' · '}
+              {e.kind} · {scopeOf(e)} · {e.claim ? tt('텔레메트리 주장') : e.layers.join(' + ')}
             </div>
           ),
         },
@@ -103,6 +156,7 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
           fontSize: 11,
           padding: 5,
           borderColor: e.errors && e.errors > 0 ? '#C8902F' : undefined,
+          ...(old(e) ? { borderStyle: 'dashed', opacity: 0.6 } : {}),
         },
       })),
       edges: (view?.relations ?? []).map((r) => ({
@@ -111,11 +165,27 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
         target: r.target,
         label: r.kind,
         markerEnd: { type: MarkerType.ArrowClosed },
-        style: { strokeDasharray: r.confidence === 'inferred' ? '5 4' : undefined },
+        style: {
+          strokeDasharray: r.confidence === 'inferred' ? '5 4' : undefined,
+          opacity:
+            (r.layer !== 'inventory' && !health.currentSources.has(r.layer)) ||
+            old(byId.get(r.source)) ||
+            old(byId.get(r.target))
+              ? 0.4
+              : undefined,
+        },
       })),
     };
-  }, [view, tt]);
+    // old() and scopeOf() derive only from health and tt.
+  }, [view, tt, health]);
   const selected = view?.entities.find((n) => n.id === focus);
+  const choices = useMemo(() => {
+    const all = (view?.entities ?? []).filter((n) => ['service', 'ecs_service', 'lambda'].includes(n.kind));
+    const shown = all.slice(0, SELECT_LIMIT);
+    const pinned = view?.entities.find((n) => n.id === focus);
+    if (pinned && !shown.includes(pinned)) shown.push(pinned);
+    return { shown, total: all.length };
+  }, [view, focus]);
   const groups = useMemo(() => {
     const regions = new Map<string, Map<string, Entity[]>>();
     for (const n of view?.entities ?? []) {
@@ -131,6 +201,7 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
   }, [view, tt]);
   const inspect = (id: string) => {
     setPin(view?.snapshotId ?? '');
+    setAutoFocused('');
     setFocus(id);
     setQ('');
     setSearch('');
@@ -204,9 +275,57 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
                 {tt('그래프 시점:')} {new Date(view.builtAt).toLocaleString()} · {view.entities.length} {tt('노드')} ·{' '}
                 {view.relations.length} {tt('관계')}
               </p>
-              {view.gaps.length > 0 && (
+              {health.degraded.length > 0 || health.extraGaps.length > 0 || health.limit.entities > 0 || health.limit.relations > 0 ? (
+                <section aria-label={tt('수집 범위')} className="space-y-1 rounded border border-amber-300 p-2">
+                  <p>{tt('관측 범위가 제한됩니다. 수집 범위를 열어 누락된 소스를 확인하세요.')}</p>
+                  {health.degraded.length > 0 && (
+                    <p>
+                      {tt('최신이 아닌 소스:')}{' '}
+                      {health.degraded
+                        .slice(0, 6)
+                        .map((s) =>
+                          [
+                            s.sourceId,
+                            ['ok', 'empty'].includes(s.status) ? '' : s.status,
+                            s.stale ? tt('오래됨') : '',
+                            s.retained ? tt('이전 결과') : '',
+                            s.capped ? tt('상한 도달') : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · '),
+                        )
+                        .join(', ')}
+                      {health.degraded.length > 6 && ' +' + (health.degraded.length - 6)}
+                    </p>
+                  )}
+                  {health.extraGaps.length > 0 && (
+                    <p>
+                      {tt('추가 수집 공백:')} {health.extraGaps.slice(0, 6).join(', ')}
+                      {health.extraGaps.length > 6 && ' +' + (health.extraGaps.length - 6)}
+                    </p>
+                  )}
+                  {(health.limit.entities > 0 || health.limit.relations > 0) && (
+                    <p>
+                      {tt('발행 한도로 생략됨:')} {health.limit.entities} {tt('노드')} · {health.limit.relations}{' '}
+                      {tt('관계')}
+                    </p>
+                  )}
+                </section>
+              ) : (
+                view.gaps.length > 0 && (
+                  <p className="text-ink-600">
+                    {tt('기본 수집 한계만 있습니다: NFM 흐름과 실시간 Kubernetes 소유권은 아직 수집하지 않습니다.')}
+                  </p>
+                )
+              )}
+              {q && (
                 <p className="text-ink-600">
-                  {tt('관측 범위가 제한됩니다. 수집 범위를 열어 누락된 소스를 확인하세요.')}
+                  {tt('검색 결과는 일치하는 노드만 표시하며 연결 관계는 생략됩니다. 노드를 선택하면 연결 관계를 볼 수 있습니다.')}
+                </p>
+              )}
+              {autoFocused && autoFocused === focus && (
+                <p className="text-ink-600">
+                  {tt('검색과 일치하는 노드가 하나뿐이라 그 노드와 연결 관계를 표시합니다.')}
                 </p>
               )}
               <label className="flex items-center gap-2">
@@ -218,16 +337,19 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
                   onChange={(e) => inspect(e.target.value)}
                 >
                   <option value="">{tt('전체 보기')}</option>
-                  {view.entities
-                    .filter((n) => ['service', 'ecs_service', 'lambda'].includes(n.kind) || n.id === focus)
-                    .slice(0, 50)
-                    .map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.label} · {n.sourceId ?? n.kind}
-                      </option>
-                    ))}
+                  {choices.shown.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.label} · {scopeOf(n)} · {n.sourceId ?? n.kind}
+                    </option>
+                  ))}
                 </select>
               </label>
+              {choices.total > choices.shown.length && (
+                <p className="text-ink-600">
+                  {tt('서비스 선택 목록은 일부만 표시합니다:')} {choices.shown.length} / {choices.total} ·{' '}
+                  {tt('검색으로 범위를 좁히세요.')}
+                </p>
+              )}
               <details>
                 <summary>
                   {tt('수집 범위')} · {view.gaps.length}
@@ -328,7 +450,8 @@ export default function ServiceTopologyView({ supported }: { supported: boolean 
               )}
               {selected && (
                 <section className="rounded border bg-card p-3">
-                  <strong>{selected.label}</strong> · {selected.layers.join(' + ')}
+                  <strong>{selected.label}</strong> · {scopeOf(selected)} · {selected.layers.join(' + ')}
+                  {old(selected) && ' · ' + tt('최신 아님')}
                   <p>
                     {selected.region} {selected.sourceId}{' '}
                     {selected.claim ? tt('Telemetry claim · AWS identity unverified') : ''}

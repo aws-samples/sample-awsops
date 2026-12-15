@@ -2,7 +2,7 @@ import { DB_ENDPOINT_KINDS } from '../infra-topology';
 import { FLOW_INPUT_KEY } from '../flow-inventory-types';
 import { createHash } from 'node:crypto';
 import { spanMeasurements, edgeCounts } from './metrics';
-import type { Layer, Manifest, Entity, Relation, ServiceSnapshot } from './snapshot';
+import { BASELINE_SNAPSHOT_GAPS, type Layer, type Manifest, type Entity, type Relation, type ServiceSnapshot } from './snapshot';
 
 export interface GraphRow {
   layer: Layer;
@@ -60,7 +60,7 @@ export function projectPublished(
       .filter((s) => !!s.generation && s.status === 'ok' && !s.stale && !s.capped && !s.retained)
       .map((s) => s.sourceId ?? s.source),
   );
-  const gaps = new Set(['nfm:not_collected', 'kubernetes:live_ownership_unavailable']);
+  const gaps = new Set(BASELINE_SNAPSHOT_GAPS);
   for (const s of sources)
     if ((!qualified.has(s.sourceId ?? s.source) && s.status !== 'empty') || s.stale || s.capped || s.retained)
       gaps.add(
@@ -74,10 +74,12 @@ export function projectPublished(
   for (const r of rows) {
     // Only stored inventory/configuration producers share a native identity namespace.
     // Telemetry claims, display targets and inferred owners keep their source-local ID.
+    // The native key comes from the scoped host read itself. A stale, partial, capped or retained
+    // source weakens how current the row is, not which resource it names, so qualification does not
+    // gate identity: it gates claim-bearing steps (database pairs) and the gaps emitted above.
     const native =
       r.layer !== 'trace' &&
       !['target', 'more', 'origin'].includes(r.kind) &&
-      (qualified.has(r.layer) || (r.layer === 'inventory' && qualified.has('inventory:' + r.nativeKind))) &&
       !!r.region &&
       !!r.nativeId &&
       r.nativeId.length <= 4096 &&
@@ -90,6 +92,12 @@ export function projectPublished(
     if (prior) {
       if (!prior.layers.includes(r.layer)) prior.layers.push(r.layer);
       prior.evidenceRefs.push(JSON.stringify([r.layer, r.id]));
+      // The first row's placement wins; a later layer only fills fields the first one lacked.
+      prior.region ??= safe(r.region, 64);
+      prior.vpc ??= safe(r.vpc);
+      prior.cluster ??= safe(r.cluster);
+      prior.namespace ??= safe(r.namespace);
+      if (r.layer === 'inventory' && r.kind === 'eni') prior.ownerReason ??= safe(r.ownerReason, 64);
       continue;
     }
     const measure = spanMeasurements(r.layer === 'trace' && r.kind === 'service' ? r.meta : {});

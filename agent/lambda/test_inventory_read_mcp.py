@@ -1868,11 +1868,34 @@ class TestServiceProjection(unittest.TestCase):
              mock.patch.object(inv, "host_account_id", return_value="111111111111"), \
              mock.patch.object(inv, "_execute", return_value=[{"view": json.dumps(view)}]) as read:
             out = inv.lambda_handler({"tool_name": "get_topology", "arguments": {"class": "service"}}, None)
-            self.assertEqual(json.loads(out["body"]), view)
+            body = json.loads(out["body"])
+            self.assertIn("status 'partial' does not indicate", body.pop("coverageNote"))
+            self.assertEqual(body, view)
             self.assertIn("CAST(:age AS integer)", read.call_args.args[0])
             self.assertTrue(read.call_args.kwargs["topology"])
             self.assertIn("sql_reader.service_topology_read", read.call_args.args[0])
             self.assertEqual(read.call_count, 1)
+
+    def test_coverage_note_separates_degraded_sources_from_baseline_gaps(self):
+        view = {"snapshotId": "fixture", "status": "partial", "entities": [{"id": "test"}],
+                "gaps": ["kubernetes:live_ownership_unavailable", "nfm:not_collected", "trace:retained",
+                         "projection_limit:entities_omitted=5"],
+                "sources": [{"sourceId": "trace", "status": "ok", "stale": True, "retained": True, "capped": False},
+                            {"sourceId": "flow", "status": "ok", "stale": False, "retained": False, "capped": False}]}
+        with mock.patch.dict(os.environ, {"TOPOLOGY_ENTITIES_ENABLED": "true"}), \
+             mock.patch.object(inv, "host_account_id", return_value="111111111111"), \
+             mock.patch.object(inv, "_execute", return_value=[{"view": json.dumps(view)}]):
+            out = inv.lambda_handler({"tool_name": "get_topology", "arguments": {"class": "service"}}, None)
+        note = json.loads(out["body"])["coverageNote"]
+        self.assertIn("Non-baseline gaps: trace:retained, projection_limit:entities_omitted=5.", note)
+        self.assertIn("Sources that are not current: trace.", note)
+        self.assertNotIn("nfm:not_collected", note)
+
+    def test_baseline_gaps_mirror_the_web_publication_contract(self):
+        source = (Path(__file__).resolve().parents[2] / "web/lib/service-topology/snapshot.ts").read_text()
+        match = re.search(r"BASELINE_SNAPSHOT_GAPS: readonly string\[\] = \[([^\]]*)\]", source)
+        self.assertIsNotNone(match)
+        self.assertEqual(tuple(re.findall(r"'([^']+)'", match.group(1))), inv.SERVICE_BASELINE_GAPS)
 
 
 if __name__ == "__main__":
