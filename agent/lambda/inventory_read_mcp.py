@@ -102,8 +102,10 @@ def _service_coverage_note(view):
     if not extra and not degraded:
         return ("Only the standing baseline gaps apply (NFM flows and live Kubernetes ownership are not "
                 "collected); status 'partial' does not indicate a failed or stale source.")
-    return ("Degraded coverage. Non-baseline gaps: " + (", ".join(extra[:20]) or "none")
-            + ". Sources that are not current: " + (", ".join(degraded[:20]) or "none")
+    def listed(items):
+        return (", ".join(items[:20]) + (" +%d more" % (len(items) - 20) if len(items) > 20 else "")) or "none"
+    return ("Degraded coverage. Non-baseline gaps: " + listed(extra)
+            + ". Sources that are not current: " + listed(degraded)
             + ". Elements read only from these sources are not current; projection_limit gaps count "
             "entities and relations omitted at publication.")
 

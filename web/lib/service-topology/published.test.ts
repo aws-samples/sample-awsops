@@ -71,7 +71,7 @@ it.each([
     layer,
     id,
     kind: 'alb',
-    label: 'web',
+    label: layer === 'flow' ? 'web.example.test' : 'web',
     region: 'us-east-1',
     nativeKind: 'alb',
     nativeId: 'web',
@@ -88,7 +88,7 @@ it.each([
     expect(snap.entities[0].layers).toEqual(['flow', 'inventory']);
     // The current inventory row supplies placement; the non-current flow row supplies none of it,
     // not even the field the current row lacks.
-    expect(snap.entities[0]).toMatchObject({ vpc: 'vpc-new', cluster: null });
+    expect(snap.entities[0]).toMatchObject({ vpc: 'vpc-new', cluster: null, label: 'web' });
     expect(snap.gaps).toContain('flow:' + (name === 'partial' ? 'partial' : name === 'stale' ? 'stale_or_unknown' : name));
   }
   // With both sources current, a later row fills only what the first lacked.
@@ -97,7 +97,7 @@ it.each([
     [],
     [source('flow'), inventory],
   );
-  expect(healthy.entities[0]).toMatchObject({ vpc: 'vpc-new', cluster: 'blue' });
+  expect(healthy.entities[0]).toMatchObject({ vpc: 'vpc-new', cluster: 'blue', label: 'web.example.test' });
   // With no current layer, the first non-current row's placement is kept (the entity is shown as not current).
   const none = projectPublished(
     [alb('flow', 'alb:arn', 'vpc-old'), alb('inventory', '["alb","us-east-1","web"]')],

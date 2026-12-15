@@ -79,6 +79,11 @@ export function projectPublished(
     const set = <K extends 'region' | 'vpc' | 'cluster' | 'namespace' | 'ownerReason'>(k: K, v: string | null) => {
       if (!fill || e[k] === null) e[k] = v;
     };
+    // The displayed name and source tag follow the same rule as placement.
+    if (!fill) {
+      e.label = safe(r.label, 512) ?? r.kind;
+      e.sourceId = safe(r.sourceId);
+    }
     set('region', safe(r.region, 64));
     set('vpc', safe(r.vpc));
     set('cluster', safe(r.cluster));
