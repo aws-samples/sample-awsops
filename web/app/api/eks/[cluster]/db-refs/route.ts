@@ -10,6 +10,9 @@ export const dynamic = 'force-dynamic';
 const HEADERS = { 'Cache-Control': 'private, no-store' };
 // Only the scope params resolveEksCluster reads are accepted.
 const SCOPE_PARAMS = new Set(['account', 'region']);
+// Workload identity: namespace, display name and (when known) the owner-kind key — nothing else.
+const workloadOut = (w: { namespace: string; name: string; key?: string }) =>
+  ({ namespace: w.namespace, name: w.name, ...(typeof w.key === 'string' ? { key: w.key } : {}) });
 
 export async function GET(request: Request, { params: pendingParams }: { params: Promise<{ cluster: string }> }) {
   if (!(await verifyUser(request.headers.get('cookie')))) {
@@ -34,12 +37,12 @@ export async function GET(request: Request, { params: pendingParams }: { params:
       refs: result.refs.map(r => {
         const found = resolved.map.get(r.host);
         return {
-          workload: { namespace: r.workload.namespace, name: r.workload.name },
+          workload: workloadOut(r.workload),
           via: r.via, host: r.host, kind: r.kind,
           resource: found ? { type: found.type, id: found.id, region: found.region, accountId: found.accountId } : null,
         };
       }),
-      secretRefs: result.secretRefs.map(s => ({ workload: { namespace: s.workload.namespace, name: s.workload.name }, secret: s.secret })),
+      secretRefs: result.secretRefs.map(s => ({ workload: workloadOut(s.workload), secret: s.secret })),
       truncated: result.truncated, partial: result.partial,
       // Inventory-match evidence (db-ref-resolve.ts): strict booleans, nothing else from the resolver result.
       inventoryCapped: resolved.capped === true, inventoryIncomplete: resolved.incomplete === true,

@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AI chat ECS and EKS lookups: listing ECS services scans every cluster through pagination and reports unhealthy services, and any cluster it could not read, explicitly instead of stopping at the first page. EKS cluster details include managed node group status, and a cluster or node group that could not be read is marked unassessed rather than shown as empty.
 - AI Diagnosis metric evidence: every metric summary names its statistic, aggregation period and 14-day window, including metrics with no datapoints, so a reported value is never read as a different statistic or time range.
 - AI Diagnosis account selection: a diagnosis request for an unregistered, disabled or malformed account, or for all accounts at once, is rejected with a 400, and an account lookup failure returns a 503, instead of silently diagnosing the host account. A rejected request creates no report and no job; omitting the account or sending it as null still diagnoses the host.
+- Kubernetes service graph: workloads of different kinds that share a name (for example a Deployment and a StatefulSet both called `api`) no longer share datastore and trace links, a Service whose pods are all not ready keeps its workload links, and completed or failed pods no longer claim a reused Endpoints IP. A failed or malformed in-cluster read, an Ingress backend naming a Service that does not exist and a Service whose Endpoints Kubernetes truncated at 1000 addresses are each named in the graph notes instead of being drawn as empty. One MSK cluster is shown as one datastore node, an ExternalName Service links to the managed datastore it aliases, DNS CNAME chains to a load balancer are drawn, and when a workload sits behind both a headless and a ClusterIP Service its trace and datastore edges attach to the ClusterIP Service.
 
 ## [0.11.0] - 2026-11-26
 
@@ -743,6 +744,7 @@ First release of the **v2 line** (versioned independently from the v1 1.x line, 
 - AI 채팅 ECS·EKS 조회: ECS 서비스 목록이 첫 페이지에서 멈추지 않고 페이지네이션으로 모든 클러스터를 훑으며, 비정상 서비스와 읽지 못한 클러스터를 명시합니다. EKS 클러스터 상세에는 관리형 노드 그룹 상태가 포함되고, 읽지 못한 클러스터나 노드 그룹은 빈 목록이 아니라 미평가로 표시합니다.
 - AI 진단 metric 근거: 모든 metric 요약에 통계 종류, 집계 주기, 14일 조회 기간을 표기합니다. 데이터 포인트가 없는 metric도 마찬가지여서, 보고된 값을 다른 통계나 기간의 값으로 오해하지 않습니다.
 - AI 진단 계정 선택: 등록되지 않았거나 비활성화됐거나 형식이 틀린 계정, 또는 전체 계정을 한 번에 지정한 진단 요청은 host 계정을 조용히 진단하지 않고 400으로 거부합니다. 계정 조회가 실패하면 503을 돌려줍니다. 거부된 요청은 리포트와 job을 만들지 않고, 계정을 지정하지 않거나 null로 보내면 지금처럼 host 계정을 진단합니다.
+- Kubernetes 서비스 그래프: 이름이 같지만 종류가 다른 워크로드(예: 둘 다 `api`인 Deployment와 StatefulSet)가 더 이상 datastore·trace 링크를 공유하지 않습니다. Pod가 모두 not ready인 Service도 워크로드 링크를 유지하고, 완료되거나 실패한 Pod는 재사용된 Endpoints IP를 차지하지 않습니다. 실패했거나 형식이 틀린 클러스터 내부 조회, 존재하지 않는 Service를 가리키는 Ingress backend, Kubernetes가 1000개 주소에서 잘라 낸 Endpoints를 가진 Service는 빈 것으로 그리지 않고 그래프 노트에 각각 명시합니다. MSK 클러스터 하나는 datastore 노드 하나로 표시되고, ExternalName Service는 자신이 가리키는 관리형 datastore와 연결되며, load balancer로 이어지는 DNS CNAME 체인을 그립니다. 워크로드가 headless Service와 ClusterIP Service 뒤에 함께 있으면 trace·datastore 엣지는 ClusterIP Service에 붙습니다.
 
 ## [0.11.0] - 2026-11-26
 

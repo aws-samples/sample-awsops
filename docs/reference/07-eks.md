@@ -218,10 +218,21 @@ An explicit saved web AssumeRole override also needs authorization for its own r
 `/topology/infra?view=k8s` (`K8sMapView`) draws one selected cluster as a
 namespace-grouped graph of Ingress gateways, Services and managed datastores
 (`web/lib/k8s-service-graph.ts`). Pods and Nodes are never graph nodes; they appear only
-in the Service detail panel, and Service-to-Pod membership comes only from ready
-Endpoints addresses. A datastore matched to inventory is one node per resource, identified by type, account, region and
+in the Service detail panel. Service-to-Pod membership comes from Endpoints addresses:
+ready addresses are the Service's backends in the detail panel, and NotReady addresses
+still link the Service to its workload. Only Running or Pending Pods can claim an
+Endpoints IP. A workload is identified by namespace and an owner-kind key
+(`<Kind>/<name>`, from the Pod's controller ownerReference and its `pod-template-hash`
+label), so a Deployment and a StatefulSet with the same name stay separate. When a
+workload is fronted by headless Services and exactly one non-headless Service, its
+trace and datastore edges attach to the non-headless Service. An ExternalName Service
+whose target is a managed datastore host gets a configuration edge to that datastore.
+A failed or malformed in-cluster read, an Ingress backend naming a missing Service and
+an Endpoints object the control plane truncated (`endpoints.kubernetes.io/over-capacity`)
+are disclosed in the graph notes. A datastore matched to inventory is one node per resource, identified by type, account, region and
 resource id (`ds:<type>:<account>:<region>:<id>`), so the same identifier in another region or account
-is a separate node; an unmatched host is one node per host (`ds:<kind>:<host>`). System namespaces (`kube-system`, `kube-public`,
+is a separate node; an unmatched host is one node per host (`ds:<kind>:<host>`), except
+that the brokers of one MSK cluster (`b-N.<cluster>`) share one node. System namespaces (`kube-system`, `kube-public`,
 `kube-node-lease`) are hidden by default, and namespaces start collapsed when the graph
 has more than 40 Services.
 
@@ -231,7 +242,7 @@ Edge evidence, strongest first (an edge with several sources shows the strongest
 |---|---|---|
 | Solid | Observed in traces | Published service snapshot (`/api/topology?lens=service`) |
 | Dashed | Inferred from configuration | Managed-database hostnames in Pod env and ConfigMaps (`db-refs`) |
-| Thin | Routing | Ingress rules, Service selection and exact Route 53 host matches |
+| Thin | Routing | Ingress rules, Service selection and exact Route 53 host matches, including CNAME/alias chains between records, up to four records deep |
 
 ### `db-refs` extraction and security posture
 
@@ -266,7 +277,7 @@ applies to its critical inventory reads. A type whose ledger is missing, running
 failed, malformed or changes between pages sets `inventoryIncomplete`; a type that still
 returns a full page at the page cap with a wanted host unresolved sets `inventoryCapped`.
 Either way that type's matches are withheld, its hosts stay unmatched host names and the page
-shows a notice. The response is an explicit allow-list: workload, `via`
+shows a notice. The response is an explicit allow-list: workload (namespace, name and owner-kind key), `via`
 (`env` or `configmap`), host, kind, matched resource (type, id, region, account),
 secret names, and the `truncated`/`partial` and `inventoryCapped`/`inventoryIncomplete` flags. A denied Pod list or a ConfigMap that could
 not be read (denied, failed, timed out or unparsable) sets `partial`; a referenced ConfigMap that

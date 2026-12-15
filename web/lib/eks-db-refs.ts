@@ -5,11 +5,14 @@
 // Read-boundary register: terraform/foundation/eks.tf (update it when this module reads or returns more).
 // Secret VALUES are never requested (no /secrets path); only Secret NAMES are kept.
 // Errors are rethrown/absorbed as fixed strings — never include bodies or values.
-import { clusterConn, eksToken, k8sGetWith, podWorkload } from './eks-incluster';
+import { clusterConn, eksToken, k8sGetWith, podWorkload, podWorkloadKey } from './eks-incluster';
 import { EksKubernetesHttpError } from './eks-read-error';
 import { extractManagedDbHosts, type DbKind } from './db-endpoint';
 
-export interface WorkloadRef { namespace: string; name: string }
+/** `name` is the display name (podWorkload); `key` is the owner-kind identity `<Kind>/<name>`
+ *  (podWorkloadKey) the service graph joins on. `key` is absent only on refs built elsewhere
+ *  (e.g. trace overlays without one, older fixtures). */
+export interface WorkloadRef { namespace: string; name: string; key?: string }
 export interface DbRef { workload: WorkloadRef; via: 'env' | 'configmap'; host: string; kind: DbKind }
 export interface SecretRef { workload: WorkloadRef; secret: string }
 export interface DbRefsResult { refs: DbRef[]; secretRefs: SecretRef[]; truncated: boolean; partial: boolean }
@@ -32,7 +35,7 @@ interface EnvVar {
 }
 interface Container { env?: EnvVar[]; envFrom?: { configMapRef?: { name?: string }; secretRef?: { name?: string } }[] }
 interface PodItem {
-  metadata?: { name?: string; namespace?: string; ownerReferences?: { kind?: string; name?: string }[]; labels?: Record<string, string> };
+  metadata?: { name?: string; namespace?: string; ownerReferences?: { kind?: string; name?: string; controller?: boolean }[]; labels?: Record<string, string> };
   spec?: { containers?: Container[]; initContainers?: Container[] };
 }
 
@@ -59,7 +62,7 @@ export async function listDbRefs(
   type Hosts = ReturnType<typeof extractManagedDbHosts>;
   const addHosts = (workload: WorkloadRef, via: DbRef['via'], hosts: Hosts) => {
     for (const { host, kind } of hosts) {
-      const key = `${workload.namespace}\0${workload.name}\0${via}\0${host}`;
+      const key = `${workload.namespace}\0${workload.key ?? ''}\0${workload.name}\0${via}\0${host}`;
       if (seenRefs.has(key)) continue;
       seenRefs.add(key);
       refs.push({ workload, via, host, kind });
@@ -97,11 +100,13 @@ export async function listDbRefs(
     const ns = pod.metadata?.namespace ?? '';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const name = podWorkload(pod as any);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const wkey = podWorkloadKey(pod as any);
     if (!ns || !name) continue;
-    const workload: WorkloadRef = { namespace: ns, name };
+    const workload: WorkloadRef = { namespace: ns, name, ...(wkey ? { key: wkey } : {}) };
     const addSecret = (secret?: string) => {
       if (!secret) return;
-      const k = `${ns}\0${name}\0${secret}`;
+      const k = `${ns}\0${wkey}\0${name}\0${secret}`;
       if (seenSecrets.has(k)) return;
       seenSecrets.add(k);
       secretRefs.push({ workload, secret });
@@ -111,7 +116,7 @@ export async function listDbRefs(
       const id = `${ns}\0${cm}`;
       let e = cmNeeds.get(id);
       if (!e) { e = { ns, cm, users: [] }; cmNeeds.set(id, e); }
-      let u = e.users.find((x) => x.workload.name === name);
+      let u = e.users.find((x) => x.workload.name === name && x.workload.key === workload.key);
       if (!u) { u = { workload, keys: key === null ? null : new Set() }; e.users.push(u); }
       if (key === null) u.keys = null;
       else u.keys?.add(key);

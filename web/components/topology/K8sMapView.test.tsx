@@ -101,7 +101,7 @@ const RDS_HOST = 'orders.cluster-abc.ap-northeast-2.rds.amazonaws.com';
 const MEMBER_ROWS: Record<string, unknown[]> = {
   services: [svc('prod', 'api')],
   endpoints: [{ name: 'api', namespace: 'prod', ips: ['10.0.2.10'], targets: [{ ip: '10.0.2.10', pod: 'api-1' }] }],
-  pods: [{ name: 'api-1', namespace: 'prod', podIP: '10.0.2.10', workload: 'api', node: 'node-a', status: 'Running',
+  pods: [{ name: 'api-1', namespace: 'prod', podIP: '10.0.2.10', workload: 'api', workloadKey: 'Deployment/api', node: 'node-a', status: 'Running',
     restarts: 0, age: '1h', cpuRequest: 0, memRequest: 0, diskRequest: 0 }],
   ingresses: [],
 };
@@ -279,7 +279,7 @@ describe('K8sMapView service graph data', () => {
     expect(calls).toContain('/api/topology?lens=service');
     expect(canvas.props!.input.trace).toEqual({
       available: true, omitted: 0, skipped: 0,
-      workloadCalls: [{ fromWorkload: { namespace: 'prod', name: 'api' }, to: { datastoreHost: RDS_HOST }, spanCount: 4 }],
+      workloadCalls: [{ fromWorkload: { namespace: 'prod', name: 'api', key: 'Deployment/api' }, to: { datastoreHost: RDS_HOST }, spanCount: 4 }],
     });
     expect(canvas.props!.graph.edges.some((e) => e.source === 'svc:prod/api' && e.evidence.includes('trace'))).toBe(true);
     for (const ko of Object.values(TRACE_NOTICE)) expect(screen.queryByText(ko)).toBeNull();
@@ -823,3 +823,29 @@ describe('K8sMapView unparseable listing', () => {
     expect(screen.queryByText(/연결된 EKS 클러스터가 없습니다/)).toBeNull();
   });
 });
+
+describe('K8sMapView failed in-cluster kinds reach the graph', () => {
+  it('treats an OK in-cluster body without a rows array as a failed kind', async () => {
+    stubFetch(HOST_ONLY, 200, (u) => (u.includes('kind=services') ? new Response(JSON.stringify({ status: 'ok' })) : undefined));
+    view();
+    expect(await screen.findByText('일부 리소스를 조회하지 못했습니다: services')).toBeTruthy();
+    await waitFor(() => expect(canvas.props?.input.failedKinds).toEqual(['services']));
+  });
+
+  it('names the failed endpoints read instead of blaming the workload for an unlinked datastore ref', async () => {
+    const refs = { refs: [{ workload: { namespace: 'prod', name: 'api' }, via: 'env', host: RDS_HOST, kind: 'rds', resource: null }],
+      secretRefs: [], truncated: false, partial: false };
+    stubFetch(HOST_ONLY, 200, (u) => {
+      if (u.includes('kind=endpoints')) return new Response(JSON.stringify({ status: 'error', reason: 'timeout' }), { status: 502 });
+      if (u.includes('/db-refs')) return new Response(JSON.stringify(refs));
+      return undefined;
+    });
+    view();
+    expect(await screen.findByText('일부 리소스를 조회하지 못했습니다: endpoints')).toBeTruthy();
+    await waitFor(() => expect(canvas.props?.graph.notes.length).toBeGreaterThan(0));
+    const notes = canvas.props!.graph.notes.join('\n');
+    expect(notes).not.toMatch(/not behind a Service/);
+    expect(notes).toMatch(/Kubernetes endpoints read failed/);
+  });
+});
+

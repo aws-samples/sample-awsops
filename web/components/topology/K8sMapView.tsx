@@ -3,7 +3,8 @@
 // K8s namespaced service graph (Kiali-style), per registered cluster.
 // Data flow per selected cluster (all reads abort/stale-safe: switching clusters aborts in-flight
 // requests, clears state, and every late result is dropped by the `live` flag / `signal.aborted`):
-//  - in-cluster kinds ingresses/services/pods/endpoints (failed kinds are disclosed, never hidden)
+//  - in-cluster kinds ingresses/services/pods/endpoints (failed or malformed kinds are disclosed, never hidden, and
+//    passed to the builder as `failedKinds` so its notes never read a failed kind as an empty one)
 //  - db-refs (config-inferred datastores; failure/partial/truncated and a capped or unconfirmed inventory match are disclosed, the graph still renders)
 //  - trace overlay (host and member clusters alike; the module refuses ambiguous clusters and an
 //    incomplete listing itself). Name uniqueness is checked against the FLEET-wide listing, not the
@@ -195,7 +196,9 @@ export default function K8sMapView({ query, initialCluster = '' }: { query: stri
 
     Promise.allSettled(KINDS.map(async (kind) => {
       const d = await readJson(await fetch(`${base}/incluster?kind=${kind}`, { signal }));
-      return [kind, Array.isArray(d.rows) ? d.rows : []] as const;
+      // An OK body without a rows array is not the route's shape: a failed kind, never an empty one.
+      if (!Array.isArray(d.rows)) throw new Error('malformed');
+      return [kind, d.rows as unknown[]] as const;
     })).then((settled) => {
       if (!current()) return;
       const got: Record<string, unknown[]> = {};
@@ -277,7 +280,7 @@ export default function K8sMapView({ query, initialCluster = '' }: { query: stri
   const fullInput = useMemo<Omit<GraphInput, 'nodes'> | null>(() => rows && {
     services: rows.services, endpoints: rows.endpoints, pods: rows.pods, ingresses: rows.ingresses,
     dbRefs: dbRefs?.status === 'ok' ? dbRefs.refs : [], secretRefs: dbRefs?.status === 'ok' ? dbRefs.secretRefs : [],
-    trace, dns: dnsRead?.records ?? [],
+    trace, dns: dnsRead?.records ?? [], failedKinds: rows.failedKinds,
   }, [rows, dbRefs, trace, dnsRead]);
 
   const allNamespaces = useMemo(() => {

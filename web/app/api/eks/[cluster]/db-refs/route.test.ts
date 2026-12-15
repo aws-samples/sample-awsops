@@ -55,6 +55,19 @@ describe('GET /api/eks/[cluster]/db-refs', () => {
     expect(resolve).toHaveBeenCalledWith('fsi', new URL(req('?account=222222222222&region=us-west-2').url).searchParams);
   });
 
+  it('passes the owner-kind workload key through, and nothing else from the workload', async () => {
+    const w = { namespace: 'shop', name: 'api', key: 'StatefulSet/api', uid: 'leak', labels: { a: 'b' } };
+    listDbRefs.mockResolvedValue({
+      refs: [{ workload: w, via: 'env', host: 'h.rds.amazonaws.com', kind: 'rds' }],
+      secretRefs: [{ workload: w, secret: 'db-creds' }], truncated: false, partial: false,
+    });
+    const { GET } = await import('./route');
+    const body = await (await GET(req(), ctx())).json();
+    const out = { namespace: 'shop', name: 'api', key: 'StatefulSet/api' };
+    expect(body.refs[0].workload).toEqual(out);
+    expect(body.secretRefs[0].workload).toEqual(out);
+  });
+
   it('200 joins refs with inventory resources, scoped to the cluster account', async () => {
     const host = 'db-1.abc.ap-northeast-2.rds.amazonaws.com';
     const w = { namespace: 'shop', name: 'api' };

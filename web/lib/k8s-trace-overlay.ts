@@ -123,11 +123,12 @@ function dbLabelHost(label: string): string | null {
   return segment === host || (port !== null && /^\d{1,5}$/.test(port)) ? host : null;
 }
 
-/** `ns/deployment` label that agrees with the entity namespace → WorkloadRef. */
+/** `ns/deployment` label that agrees with the entity namespace → WorkloadRef. The label comes from
+ *  `k8s.deployment.name`, so its owner-kind key (eks-incluster.ts podWorkloadKey) is `Deployment/<name>`. */
 function workloadRef(e: Entity): WorkloadRef | null {
   const parts = e.label.split('/');
   if (parts.length !== 2 || parts[0] !== e.namespace || !K8S_NAME.test(parts[0]) || !K8S_NAME.test(parts[1])) return null;
-  return { namespace: parts[0], name: parts[1] };
+  return { namespace: parts[0], name: parts[1], key: `Deployment/${parts[1]}` };
 }
 
 export function buildTraceOverlay(pages: ServiceTopologyView[], cluster: TraceCluster): TraceOverlay {
