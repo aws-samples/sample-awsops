@@ -7,6 +7,8 @@ import { DETAIL_LIMIT, DETAIL_TYPES, FLEET_TYPES, readNetworkRows } from './netw
 const R = 'ap-northeast-2';
 const detail = (type: string, id: string, vpc: string, total: number) => ({ resource_type: type, account_id: 'self', region: R,
   resource_id: id, data: { vpc_id: vpc }, captured_at: null, part: 'detail', scope_vpc: vpc, scope_total: String(total) });
+const scope = (type: string, vpc: string, total: number) => ({ resource_type: type, account_id: null, region: null,
+  resource_id: null, data: null, captured_at: null, part: 'scope', scope_vpc: vpc, scope_total: String(total) });
 
 describe('readNetworkRows', () => {
   beforeEach(() => query.mockReset().mockResolvedValue({ rows: [] }));
@@ -36,6 +38,7 @@ describe('readNetworkRows', () => {
       ...Array.from({ length: 7990 }, (_, i) => detail('alb', `alb-${i}`, 'vpc-aaaaaaaa', 9000)),
       ...Array.from({ length: 10 }, (_, i) => detail('subnet', `subnet-${i}`, 'vpc-bbbbbbbb', 10)),
       detail('ec2', 'i-0', 'vpc-bbbbbbbb', 3),
+      scope('alb', 'vpc-aaaaaaaa', 9000), scope('subnet', 'vpc-bbbbbbbb', 10), scope('ec2', 'vpc-bbbbbbbb', 3),
     ];
     query.mockResolvedValue({ rows });
     const out = await readNetworkRows(['vpc-aaaaaaaa', 'vpc-bbbbbbbb']);
@@ -47,6 +50,22 @@ describe('readNetworkRows', () => {
     const sql = String(query.mock.calls[0][0]);
     expect(sql).toContain('row_number() OVER (PARTITION BY scope_vpc, resource_type');
     expect(sql).toContain('count(*) OVER (PARTITION BY scope_vpc, resource_type) AS scope_total');
+  });
+
+  it('names a partition wholly past the cut, even when structural rows alone fill the cap', async () => {
+    // 8001 subnets fill the cap, so no tile row of either VPC is returned at all.
+    const rows = [
+      ...Array.from({ length: 8001 }, (_, i) => detail('subnet', `subnet-${i}`, 'vpc-aaaaaaaa', 8100)),
+      scope('subnet', 'vpc-aaaaaaaa', 8100), scope('ec2', 'vpc-aaaaaaaa', 40), scope('rds', 'vpc-bbbbbbbb', 2),
+    ];
+    query.mockResolvedValue({ rows });
+    const out = await readNetworkRows(['vpc-aaaaaaaa', 'vpc-bbbbbbbb']);
+    expect(out.truncatedScopes).toEqual([{ vpcId: 'vpc-aaaaaaaa', type: 'ec2' }, { vpcId: 'vpc-aaaaaaaa', type: 'subnet' },
+      { vpcId: 'vpc-bbbbbbbb', type: 'rds' }]);
+    // Partition-size rows never reach the builder as inventory rows.
+    expect(out.rows).toHaveLength(DETAIL_LIMIT);
+    expect(out.rows.every(r => r.resource_type === 'subnet')).toBe(true);
+    expect(String(query.mock.calls[0][0])).toContain("'scope' AS part, scope_vpc, count(*) AS scope_total");
   });
 
   it('reports no truncated scope when only the fleet part was cut', async () => {

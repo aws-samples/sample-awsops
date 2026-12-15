@@ -40,11 +40,7 @@ export async function readNetworkRows(vpcIds: string[]): Promise<NetworkRead> {
     // Structural rows (subnets, route tables, gateways) sort first so the cap trims tiles, not the
     // AZ/subnet skeleton. Within each band rows interleave round-robin over (selected VPC, type), so
     // a large VPC or an early type never starves the others, and every cut partition is named.
-    sql += ` UNION ALL (SELECT ${COLUMNS}, 'detail' AS part, scope_vpc, scope_total FROM (
-      SELECT ${COLUMNS}, scope_vpc,
-        row_number() OVER (PARTITION BY scope_vpc, resource_type ORDER BY account_id, region, resource_id) AS scope_rank,
-        count(*) OVER (PARTITION BY scope_vpc, resource_type) AS scope_total
-      FROM (SELECT ${COLUMNS}, CASE WHEN data->>'vpc_id' = ANY($3) THEN data->>'vpc_id' ELSE (
+    const scoped = `(SELECT ${COLUMNS}, CASE WHEN data->>'vpc_id' = ANY($3) THEN data->>'vpc_id' ELSE (
           SELECT COALESCE(a->>'VpcId', a->>'vpc_id') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(data->'attachments') = 'array'
             THEN data->'attachments' ELSE '[]'::jsonb END) a
           WHERE COALESCE(a->>'VpcId', a->>'vpc_id') = ANY($3) ORDER BY 1 LIMIT 1) END AS scope_vpc
@@ -52,9 +48,18 @@ export async function readNetworkRows(vpcIds: string[]): Promise<NetworkRead> {
         WHERE resource_type = ANY($2) AND (data->>'vpc_id' = ANY($3) OR (resource_type = 'internet_gateway' AND EXISTS (
           SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(data->'attachments') = 'array'
             THEN data->'attachments' ELSE '[]'::jsonb END) a
-          WHERE COALESCE(a->>'VpcId', a->>'vpc_id') = ANY($3))))) scoped) ranked
+          WHERE COALESCE(a->>'VpcId', a->>'vpc_id') = ANY($3))))) scoped`;
+    sql += ` UNION ALL (SELECT ${COLUMNS}, 'detail' AS part, scope_vpc, scope_total FROM (
+      SELECT ${COLUMNS}, scope_vpc,
+        row_number() OVER (PARTITION BY scope_vpc, resource_type ORDER BY account_id, region, resource_id) AS scope_rank,
+        count(*) OVER (PARTITION BY scope_vpc, resource_type) AS scope_total
+      FROM ${scoped}) ranked
       ORDER BY (resource_type NOT IN (${STRUCTURAL_TYPES_SQL})), scope_rank, resource_type, scope_vpc, account_id, region, resource_id
       LIMIT ${DETAIL_LIMIT + 1})`;
+    // Every selected (VPC, type) partition with its size, so a partition wholly past the cut is
+    // still named. At most one row per selected VPC and detail type.
+    sql += ` UNION ALL (SELECT resource_type, NULL::text, NULL::text, NULL::text, NULL::jsonb, NULL::timestamptz,
+      'scope' AS part, scope_vpc, count(*) AS scope_total FROM ${scoped} GROUP BY scope_vpc, resource_type)`;
   }
   // The aggregate sweep ledger of every projected type, in the same snapshot as the rows.
   params.push(ledgerTypes);
@@ -65,9 +70,14 @@ export async function readNetworkRows(vpcIds: string[]): Promise<NetworkRead> {
   const result = await getPool().query(sql, params);
   const fleet: NetRow[] = [], detail: (NetRow & { scope: string; total: number })[] = [];
   const ledger: NetLedgerRow[] = [];
+  const partitions: { vpcId: string; type: string; total: number }[] = [];
   type Raw = Omit<NetRow, 'captured_at'> & { part: string; captured_at: unknown; scope_vpc?: unknown; scope_total?: unknown };
   for (const r of result.rows as Raw[]) {
     const data = r.data && typeof r.data === 'object' ? r.data : {};
+    if (r.part === 'scope') {
+      partitions.push({ vpcId: typeof r.scope_vpc === 'string' ? r.scope_vpc : '', type: r.resource_type, total: Number(r.scope_total) });
+      continue;
+    }
     if (r.part === 'ledger') {
       ledger.push({ type: r.resource_type, status: typeof data.status === 'string' ? data.status : 'unknown', lastSuccessAt: iso(r.captured_at) });
       continue;
@@ -83,18 +93,11 @@ export async function readNetworkRows(vpcIds: string[]): Promise<NetworkRead> {
   const kept = detail.slice(0, DETAIL_LIMIT);
   const truncatedScopes: NetTruncatedScope[] = [];
   if (detailTruncated) {
-    const returned = new Map<string, { vpcId: string; type: string; n: number; total: number }>();
-    for (const r of kept) {
-      const k = `${r.scope}|${r.resource_type}`;
-      const p = returned.get(k) ?? { vpcId: r.scope, type: r.resource_type, n: 0, total: r.total };
-      p.n++; returned.set(k, p);
-    }
-    // The cut row itself names a partition that may have returned nothing at all.
-    const cut = detail[DETAIL_LIMIT];
-    const cutKey = `${cut.scope}|${cut.resource_type}`;
-    if (!returned.has(cutKey)) returned.set(cutKey, { vpcId: cut.scope, type: cut.resource_type, n: 0, total: cut.total });
-    for (const p of returned.values()) {
-      if (!Number.isFinite(p.total) || p.n < p.total) truncatedScopes.push({ vpcId: p.vpcId, type: p.type });
+    const returned = new Map<string, number>();
+    for (const r of kept) returned.set(`${r.scope}|${r.resource_type}`, (returned.get(`${r.scope}|${r.resource_type}`) ?? 0) + 1);
+    // Partition sizes come from the same snapshot; one that returned nothing is still named.
+    for (const p of partitions) {
+      if (!Number.isFinite(p.total) || (returned.get(`${p.vpcId}|${p.type}`) ?? 0) < p.total) truncatedScopes.push({ vpcId: p.vpcId, type: p.type });
     }
     truncatedScopes.sort((a, b) => a.vpcId.localeCompare(b.vpcId) || a.type.localeCompare(b.type));
   }
