@@ -73,6 +73,11 @@ function NetworkTopologyPageInner() {
   };
   const label = (key: string) => topology?.nodes.find((n) => n.vpcKey === key && (n.kind === 'vpc' || n.kind === 'external'))?.label ?? key.split('/')[2];
   const o = topology?.omitted;
+  // Older payloads (and mocked ones) may lack these fields; absent means "not reported", not "complete".
+  const cutScopes = topology?.truncatedScopes ?? [];
+  // Every sweep marks its type `running` while it works; with a fresh last success the rows shown are
+  // still that sweep's, so only a stale or unsuccessful source is a gap.
+  const collectionGaps = (topology?.collection ?? []).filter((c) => c.stale || (c.status !== 'succeeded' && c.status !== 'running'));
 
   return (
     <div className="flex h-full flex-col">
@@ -122,6 +127,9 @@ function NetworkTopologyPageInner() {
         {o && o.conflicting > 0 && <span className="text-amber-600">{tt('충돌하는 연결 기록 보류')}: {o.conflicting}</span>}
         {o && o.resourcesCapped > 0 && <span>{tt('표시 한도로 묶인 리소스')}: {o.resourcesCapped}</span>}
         {topology?.truncated && <span className="text-amber-600">{tt('인벤토리 읽기 한도에 도달해 일부만 표시합니다.')}</span>}
+        {cutScopes.length > 0 && <span className="text-amber-600">{tt('읽기 한도로 일부만 불러온 VPC·유형')}: {cutScopes.map((c) => `${c.vpcId} ${c.type}`).join(', ')}</span>}
+        {o && (o.stubsCapped ?? 0) > 0 && <span>{tt('표시 한도로 생략한 외부 연결')}: {o.stubsCapped}</span>}
+        {collectionGaps.length > 0 && <span className="text-amber-600">{tt('수집이 완료되지 않았거나 오래된 인벤토리 유형(전체 수집 기준)')}: {collectionGaps.map((c) => `${c.type} (${c.status === 'succeeded' || c.status === 'running' ? 'stale' : c.status})`).join(', ')}</span>}
       </div>
       {!detail && <div className="flex flex-wrap items-center gap-3 border-b border-ink-100 px-4 py-2 text-xs">
         <input aria-label={tt('네트워크 리소스 검색')} placeholder={tt('VPC·계정·리전 검색')} value={search}

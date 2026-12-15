@@ -1,47 +1,105 @@
 // Bounded central-inventory read for the network topology projection. One statement
-// (one MVCC snapshot) reads the fleet-level connection rows for every account plus, when
-// VPCs are selected, their detail rows. Rows stay server-side: only the builder's named
-// fields reach the response.
+// (one MVCC snapshot) reads the fleet-level connection rows for every account, the
+// aggregate sweep ledger for every projected type and, when VPCs are selected, their
+// detail rows. Rows stay server-side: only the builder's named fields reach the response.
 import { getPool } from './db';
-import type { NetRow } from './network-topology-types';
+import { DETAIL_TYPES, FLEET_TYPES, type NetLedgerRow, type NetRow, type NetTruncatedScope } from './network-topology-types';
 
-export const FLEET_TYPES = ['vpc', 'transit_gateway', 'transit_gateway_attachment', 'vpc_peering_connection'];
-export const DETAIL_TYPES = ['subnet', 'route_table', 'internet_gateway', 'nat_gateway', 'vpc_endpoint', 'ec2', 'alb', 'nlb', 'rds', 'lambda'];
-const FLEET_LIMIT = 20000, DETAIL_LIMIT = 8000;
+export { DETAIL_TYPES, FLEET_TYPES };
+export const FLEET_LIMIT = 20000, DETAIL_LIMIT = 8000;
 const COLUMNS = 'resource_type, account_id, region, resource_id, data, captured_at';
 const CONNECTION_TYPES_SQL = "'transit_gateway_attachment', 'vpc_peering_connection', 'transit_gateway'";
+const STRUCTURAL_TYPES_SQL = "'subnet', 'route_table', 'internet_gateway', 'nat_gateway'";
 
-export async function readNetworkRows(vpcIds: string[]): Promise<{ rows: NetRow[]; truncated: boolean }> {
+export interface NetworkRead {
+  rows: NetRow[];
+  /** Either part hit its row limit. */
+  truncated: boolean;
+  /** The fleet part hit FLEET_LIMIT, so an absent VPC row is unknown rather than absent. */
+  fleetTruncated: boolean;
+  /** Selected VPC/type partitions that returned fewer rows than they hold. */
+  truncatedScopes: NetTruncatedScope[];
+  ledger: NetLedgerRow[];
+}
+
+const iso = (v: unknown): string | null =>
+  v instanceof Date ? v.toISOString() : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null;
+
+export async function readNetworkRows(vpcIds: string[]): Promise<NetworkRead> {
+  const ledgerTypes = vpcIds.length ? [...FLEET_TYPES, ...DETAIL_TYPES] : FLEET_TYPES;
   const params: unknown[] = [FLEET_TYPES];
   // Connections first so the cap trims plain VPC rows, never the links the view exists to show.
   const fleetOrder = vpcIds.length
     ? `ORDER BY CASE WHEN resource_type IN (${CONNECTION_TYPES_SQL}) THEN 0 WHEN resource_type = 'vpc' AND resource_id = ANY($3) THEN 1 ELSE 2 END, resource_type, account_id, region, resource_id`
     : `ORDER BY CASE WHEN resource_type IN (${CONNECTION_TYPES_SQL}) THEN 0 ELSE 1 END, resource_type, account_id, region, resource_id`;
-  let sql = `(SELECT ${COLUMNS}, 'fleet' AS part FROM inventory_resources
+  let sql = `(SELECT ${COLUMNS}, 'fleet' AS part, NULL::text AS scope_vpc, NULL::bigint AS scope_total FROM inventory_resources
     WHERE resource_type = ANY($1) ${fleetOrder} LIMIT ${FLEET_LIMIT + 1})`;
   if (vpcIds.length) {
     params.push(DETAIL_TYPES, vpcIds);
     // vpc_id alone is not unique across accounts; the builder re-scopes by account+region.
-    // Structural rows (subnets, route tables, gateways) sort first so the cap trims tiles, not the AZ/subnet skeleton.
-    sql += ` UNION ALL (SELECT ${COLUMNS}, 'detail' AS part FROM inventory_resources
-      WHERE resource_type = ANY($2) AND (data->>'vpc_id' = ANY($3) OR (resource_type = 'internet_gateway' AND EXISTS (
-        SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(data->'attachments') = 'array'
-          THEN data->'attachments' ELSE '[]'::jsonb END) a
-        WHERE COALESCE(a->>'VpcId', a->>'vpc_id') = ANY($3))))
-      ORDER BY (resource_type NOT IN ('subnet', 'route_table', 'internet_gateway', 'nat_gateway')), resource_type, account_id, region, resource_id
+    // Structural rows (subnets, route tables, gateways) sort first so the cap trims tiles, not the
+    // AZ/subnet skeleton. Within each band rows interleave round-robin over (selected VPC, type), so
+    // a large VPC or an early type never starves the others, and every cut partition is named.
+    sql += ` UNION ALL (SELECT ${COLUMNS}, 'detail' AS part, scope_vpc, scope_total FROM (
+      SELECT ${COLUMNS}, scope_vpc,
+        row_number() OVER (PARTITION BY scope_vpc, resource_type ORDER BY account_id, region, resource_id) AS scope_rank,
+        count(*) OVER (PARTITION BY scope_vpc, resource_type) AS scope_total
+      FROM (SELECT ${COLUMNS}, CASE WHEN data->>'vpc_id' = ANY($3) THEN data->>'vpc_id' ELSE (
+          SELECT COALESCE(a->>'VpcId', a->>'vpc_id') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(data->'attachments') = 'array'
+            THEN data->'attachments' ELSE '[]'::jsonb END) a
+          WHERE COALESCE(a->>'VpcId', a->>'vpc_id') = ANY($3) ORDER BY 1 LIMIT 1) END AS scope_vpc
+        FROM inventory_resources
+        WHERE resource_type = ANY($2) AND (data->>'vpc_id' = ANY($3) OR (resource_type = 'internet_gateway' AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(data->'attachments') = 'array'
+            THEN data->'attachments' ELSE '[]'::jsonb END) a
+          WHERE COALESCE(a->>'VpcId', a->>'vpc_id') = ANY($3))))) scoped) ranked
+      ORDER BY (resource_type NOT IN (${STRUCTURAL_TYPES_SQL})), scope_rank, resource_type, scope_vpc, account_id, region, resource_id
       LIMIT ${DETAIL_LIMIT + 1})`;
   }
+  // The aggregate sweep ledger of every projected type, in the same snapshot as the rows.
+  params.push(ledgerTypes);
+  sql += ` UNION ALL (SELECT resource_type, account_id, NULL::text AS region, resource_type AS resource_id,
+      jsonb_build_object('status', status) AS data, last_success_at AS captured_at, 'ledger' AS part,
+      NULL::text AS scope_vpc, NULL::bigint AS scope_total
+      FROM inventory_sync_runs WHERE account_id = 'self' AND resource_type = ANY($${params.length}))`;
   const result = await getPool().query(sql, params);
-  const fleet: NetRow[] = [], detail: NetRow[] = [];
-  type Raw = Omit<NetRow, 'captured_at'> & { part: string; captured_at: unknown };
+  const fleet: NetRow[] = [], detail: (NetRow & { scope: string; total: number })[] = [];
+  const ledger: NetLedgerRow[] = [];
+  type Raw = Omit<NetRow, 'captured_at'> & { part: string; captured_at: unknown; scope_vpc?: unknown; scope_total?: unknown };
   for (const r of result.rows as Raw[]) {
+    const data = r.data && typeof r.data === 'object' ? r.data : {};
+    if (r.part === 'ledger') {
+      ledger.push({ type: r.resource_type, status: typeof data.status === 'string' ? data.status : 'unknown', lastSuccessAt: iso(r.captured_at) });
+      continue;
+    }
     const row: NetRow = {
-      resource_type: r.resource_type, account_id: r.account_id, region: r.region, resource_id: r.resource_id,
-      data: r.data && typeof r.data === 'object' ? r.data : {},
+      resource_type: r.resource_type, account_id: r.account_id, region: r.region, resource_id: r.resource_id, data,
       captured_at: r.captured_at instanceof Date ? r.captured_at.toISOString() : typeof r.captured_at === 'string' ? r.captured_at : null,
     };
-    (r.part === 'detail' ? detail : fleet).push(row);
+    if (r.part === 'detail') detail.push({ ...row, scope: typeof r.scope_vpc === 'string' ? r.scope_vpc : '', total: Number(r.scope_total) });
+    else fleet.push(row);
   }
-  const truncated = fleet.length > FLEET_LIMIT || detail.length > DETAIL_LIMIT;
-  return { rows: [...fleet.slice(0, FLEET_LIMIT), ...detail.slice(0, DETAIL_LIMIT)], truncated };
+  const fleetTruncated = fleet.length > FLEET_LIMIT, detailTruncated = detail.length > DETAIL_LIMIT;
+  const kept = detail.slice(0, DETAIL_LIMIT);
+  const truncatedScopes: NetTruncatedScope[] = [];
+  if (detailTruncated) {
+    const returned = new Map<string, { vpcId: string; type: string; n: number; total: number }>();
+    for (const r of kept) {
+      const k = `${r.scope}|${r.resource_type}`;
+      const p = returned.get(k) ?? { vpcId: r.scope, type: r.resource_type, n: 0, total: r.total };
+      p.n++; returned.set(k, p);
+    }
+    // The cut row itself names a partition that may have returned nothing at all.
+    const cut = detail[DETAIL_LIMIT];
+    const cutKey = `${cut.scope}|${cut.resource_type}`;
+    if (!returned.has(cutKey)) returned.set(cutKey, { vpcId: cut.scope, type: cut.resource_type, n: 0, total: cut.total });
+    for (const p of returned.values()) {
+      if (!Number.isFinite(p.total) || p.n < p.total) truncatedScopes.push({ vpcId: p.vpcId, type: p.type });
+    }
+    truncatedScopes.sort((a, b) => a.vpcId.localeCompare(b.vpcId) || a.type.localeCompare(b.type));
+  }
+  return {
+    rows: [...fleet.slice(0, FLEET_LIMIT), ...kept.map(({ scope: _s, total: _t, ...row }) => row)],
+    truncated: fleetTruncated || detailTruncated, fleetTruncated, truncatedScopes, ledger,
+  };
 }

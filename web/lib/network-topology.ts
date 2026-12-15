@@ -3,13 +3,16 @@
 // never by CIDR (overlapping CIDRs are common across accounts). Configuration only: an edge
 // is a configured attachment or peering, not proof of routing or reachability.
 import {
-  MAX_TILES_PER_SUBNET, type NetEdge, type NetKind, type NetNode, type NetRow,
-  type NetworkSelection, type NetworkTopology, type SubnetTier,
+  DETAIL_TYPES, FLEET_TYPES as FLEET_TYPE_LIST, MAX_STUBS_PER_TGW, MAX_TILES_PER_SUBNET,
+  type NetCollectionSource, type NetEdge, type NetKind, type NetLedgerRow, type NetNode, type NetRow,
+  type NetTruncatedScope, type NetworkSelection, type NetworkTopology, type SubnetTier,
 } from './network-topology-types';
 
 const ACCOUNT = /^\d{12}$/;
-const FLEET_TYPES = new Set(['vpc', 'transit_gateway', 'transit_gateway_attachment', 'vpc_peering_connection']);
-const TILE_ORDER: NetKind[] = ['igw', 'nat', 'vpce', 'alb', 'nlb', 'ec2', 'lambda', 'rds'];
+const FLEET_TYPES = new Set(FLEET_TYPE_LIST);
+const TILE_ORDER: NetKind[] = ['igw', 'nat', 'vpce', 'alb', 'nlb', 'ec2', 'lambda', 'rds', 'rds_proxy'];
+const LEDGER_STATES = new Set(['succeeded', 'failed', 'partial', 'running']);
+const DEFAULT_STALE_AFTER_MS = 30 * 60_000;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
 /** First present key — Steampipe JSON columns carry SDK PascalCase, older rows snake_case. */
@@ -26,13 +29,30 @@ const ms = (v: unknown) => (v instanceof Date ? v.getTime() : typeof v === 'stri
 const ageMs = (v: unknown) => { const n = ms(v); return Number.isFinite(n) ? n : -Infinity; };
 
 interface VpcInfo { key: string; accountId: string; region: string; vpcId: string; label: string; cidr: string }
-interface Link { id: string; kind: 'tgw' | 'peering'; a: string; b: string; tgw?: { owner: string; region: string; id: string }; active: boolean; capturedMs?: number }
+interface Tgw { owner: string; region: string; id: string }
+interface Link { id: string; kind: 'tgw' | 'peering'; a: string; b: string; tgw?: Tgw; active: boolean; capturedMs?: number }
+/** A non-VPC TGW attachment: TGW peering (peer is a TGW) or a VPN / DX gateway / Connect / other resource. */
+interface Extra { id: string; type: string; tgw: Tgw; peer: Tgw | null; peerId: string; peerOwner: string; region: string; signature: string; active: boolean; capturedMs: number }
 
 export function buildNetworkTopology(rows: NetRow[], opts: {
   hostAccountId: string | null; aliases: Record<string, string>;
   selection: NetworkSelection; truncated?: boolean;
+  /** The fleet part of the read hit its row limit: a VPC without a row is unknown, not absent. */
+  fleetTruncated?: boolean;
+  truncatedScopes?: NetTruncatedScope[];
+  /** Aggregate sweep ledger rows; omitted → every projected type reports `unknown`. */
+  ledger?: NetLedgerRow[];
+  staleAfterMs?: number; now?: number;
 }): NetworkTopology {
-  const host = opts.hostAccountId && ACCOUNT.test(opts.hostAccountId) ? opts.hostAccountId : null;
+  let host = opts.hostAccountId && ACCOUNT.test(opts.hostAccountId) ? opts.hostAccountId : null;
+  if (!host) {
+    // No registered host: the host's own collector rows say `self` while every VPC row names its
+    // 12-digit owner. One distinct owner across self-collected VPCs identifies the host; several
+    // (RAM-shared VPCs visible to the host) stay unresolved rather than guessing.
+    const owners = new Set(rows.filter((r) => r?.resource_type === 'vpc' && r.account_id === 'self')
+      .map((r) => str(r.data?.owner_id)).filter((v) => ACCOUNT.test(v)));
+    if (owners.size === 1) host = [...owners][0];
+  }
   const acct = (raw: string) => (raw === 'self' ? host ?? 'self' : raw);
   const owner = (v: unknown, fallback: string) => (ACCOUNT.test(str(v)) ? str(v) : fallback);
   const byType = new Map<string, NetRow[]>();
@@ -48,6 +68,7 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
   // ── VPC identity: keyed by owner, reachable from every collecting account's scope ──
   const vpcs = new Map<string, VpcInfo>();
   const vpcByScope = new Map<string, string>(); // `${collector}|${region}|${vpcId}` → vpcKey
+  const vpcCollectors = new Map<string, Set<string>>(); // vpcKey → accounts whose inventory lists it
   for (const r of of('vpc')) {
     const collector = acct(r.account_id);
     const accountId = owner(r.data.owner_id, collector);
@@ -57,14 +78,19 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
         label: nameOf(r.data, r.resource_id), cidr: str(r.data.cidr_block) });
     }
     vpcByScope.set(`${collector}|${r.region}|${r.resource_id}`, key);
+    vpcCollectors.set(key, (vpcCollectors.get(key) ?? new Set()).add(collector));
   }
   const tgwLabels = new Map<string, string>();
+  const tgwByOwnerId = new Map<string, Set<string>>(); // `${owner}/${tgwId}` → owner/region/id keys
   for (const r of of('transit_gateway')) {
-    tgwLabels.set(`${owner(r.data.owner_id, acct(r.account_id))}/${r.region}/${r.resource_id}`, nameOf(r.data, r.resource_id));
+    const o = owner(r.data.owner_id, acct(r.account_id));
+    const key = `${o}/${r.region}/${r.resource_id}`;
+    tgwLabels.set(key, nameOf(r.data, r.resource_id));
+    tgwByOwnerId.set(`${o}/${r.resource_id}`, (tgwByOwnerId.get(`${o}/${r.resource_id}`) ?? new Set()).add(key));
   }
 
   // ── Links: dedupe by record id; conflicting identities are withheld, never first-wins ──
-  const omitted = { inactive: 0, conflicting: 0, resourcesCapped: 0 };
+  const omitted = { inactive: 0, conflicting: 0, resourcesCapped: 0, stubsCapped: 0 };
   const links = new Map<string, Link>();
   const conflicts = new Set<string>();
   const signature = (l: Link) => JSON.stringify([l.a, l.b, l.tgw]);
@@ -78,12 +104,39 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
     if (linkMs > priorMs) { prior.active = link.active; prior.capturedMs = linkMs; }
     else if (linkMs === priorMs) prior.active = prior.active && link.active;
   }
+  const extras = new Map<string, Extra>();
+  const extraConflicts = new Set<string>();
+  function admitExtra(x: Extra) {
+    if (extraConflicts.has(x.id)) return;
+    const prior = extras.get(x.id);
+    if (!prior) { extras.set(x.id, x); return; }
+    if (prior.signature !== x.signature) { extras.delete(x.id); extraConflicts.add(x.id); return; }
+    // The two sides of one peering may differ only in whether their peer TGW row was synced.
+    if (!prior.peer && x.peer) { prior.tgw = x.tgw; prior.peer = x.peer; prior.peerId = x.peerId; prior.peerOwner = x.peerOwner; prior.region = x.region; }
+    if (x.capturedMs > prior.capturedMs) { prior.active = x.active; prior.capturedMs = x.capturedMs; }
+    else if (x.capturedMs === prior.capturedMs) prior.active = prior.active && x.active;
+  }
   for (const r of of('transit_gateway_attachment')) {
-    if (str(r.data.attached_resource_type) !== 'vpc') continue;
     const collector = acct(r.account_id);
     const tgwId = str(r.data.transit_gateway_id), vpcId = str(r.data.attached_resource_id);
-    if (!tgwId || !vpcId) continue;
+    if (!tgwId) continue;
     const tgw = { owner: owner(r.data.transit_gateway_owner_id, collector), region: r.region!, id: tgwId };
+    const type = str(r.data.attached_resource_type) || 'unknown';
+    if (type !== 'vpc') {
+      // The attachment table lists every attachment type. A TGW peering attachment is one record
+      // seen from both TGWs; its peer side resolves through synced TGW rows (any region) when unique.
+      const peerOwner = owner(r.data.resource_owner_id, collector);
+      const peering = type === 'peering' || type === 'tgw-peering';
+      const peerKeys = peering && vpcId ? [...(tgwByOwnerId.get(`${peerOwner}/${vpcId}`) ?? [])] : [];
+      const peer = peerKeys.length === 1 ? (([o, region, id]) => ({ owner: o, region, id }))(peerKeys[0].split('/')) : null;
+      // Region-free owner/id pairs: each side knows both ids and owners, but only a synced row knows the peer's region.
+      const own = `${tgw.owner}/${tgw.id}`, other = `${peerOwner}/${vpcId}`;
+      const signature = JSON.stringify(peering ? ['peering', ...[own, other].sort()] : [type, `${tgw.owner}/${tgw.region}/${tgw.id}`, other]);
+      admitExtra({ id: r.resource_id, type, tgw, peer, peerId: vpcId, peerOwner, region: r.region!, signature,
+        active: str(r.data.state) === 'available', capturedMs: ageMs(r.captured_at as unknown) });
+      continue;
+    }
+    if (!vpcId) continue;
     admit({ id: r.resource_id, kind: 'tgw', a: `${owner(r.data.resource_owner_id, collector)}/${r.region}/${vpcId}`,
       b: `${tgw.owner}/${tgw.region}/${tgw.id}`, tgw, active: str(r.data.state) === 'available', capturedMs: ageMs(r.captured_at as unknown) });
   }
@@ -97,9 +150,11 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
     if (!a || !b || a === b) continue;
     admit({ id: r.resource_id, kind: 'peering', a, b, active: str(r.data.status_code) === 'active', capturedMs: ageMs(r.captured_at as unknown) });
   }
-  omitted.conflicting = conflicts.size;
+  omitted.conflicting = conflicts.size + extraConflicts.size;
   const live: Link[] = [];
   for (const l of links.values()) { if (l.active) live.push(l); else omitted.inactive++; }
+  const liveExtras: Extra[] = [];
+  for (const x of extras.values()) { if (x.active) liveExtras.push(x); else omitted.inactive++; }
 
   // ── Scope ──
   const detail = opts.selection.vpcs.length > 0;
@@ -127,10 +182,13 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
     const v = vpcs.get(key);
     if (v && vpcVisible(key)) return vpcNode(v);
     const [accountId, region, vpcId] = key.split('/');
+    // Under a cut fleet read, a missing row is not evidence of absence: leave inventory unknown.
+    const inInventory = v ? true : opts.fleetTruncated ? undefined : false;
     return put({ id: `external:${key}`, kind: 'external', parent: null, label: v?.label ?? vpcId,
-      sub: opts.aliases[accountId] || accountId, accountId, region, resourceId: vpcId, vpcKey: key, outOfScope: true, inInventory: !!v });
+      sub: opts.aliases[accountId] || accountId, accountId, region, resourceId: vpcId, vpcKey: key, outOfScope: true,
+      ...(inInventory === undefined ? {} : { inInventory }) });
   };
-  const tgwNode = (t: { owner: string; region: string; id: string }) => {
+  const tgwNode = (t: Tgw) => {
     const key = `${t.owner}/${t.region}/${t.id}`;
     const boxed = detail ? nodes.has(`region:${t.owner}/${t.region}`) : accountInScope(t.owner) && collecting.has(t.owner);
     return put({ id: `tgw:${key}`, kind: 'tgw', parent: boxed ? regionNode(t.owner, t.region) : null,
@@ -138,9 +196,11 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
       accountId: t.owner, region: t.region, resourceId: t.id, outOfScope: boxed ? undefined : true });
   };
 
+  // A selected account that lists a VPC owned outside the selection (RAM sharing) still uses it.
+  const listedInScope = (key: string) => [...(vpcCollectors.get(key) ?? [])].some((c) => accountInScope(c));
   for (const v of vpcs.values()) {
     if (vpcVisible(v.key)) vpcNode(v);
-    else if (!detail && accountInScope(v.accountId) && !collecting.has(v.accountId)) endpoint(v.key);
+    else if (!detail && (accountInScope(v.accountId) ? !collecting.has(v.accountId) : listedInScope(v.key))) endpoint(v.key);
   }
   if (!detail) {
     for (const r of of('transit_gateway')) {
@@ -155,14 +215,45 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
     edges.push({ id: `edge:${l.kind === 'tgw' ? 'tgw' : 'pcx'}:${l.id}`, kind: l.kind, source, target,
       recordId: l.id, crossAccount: s.accountId !== t.accountId });
   };
+  // Detail mode: a hub TGW can carry hundreds of spokes; draw a bounded number of stubs per TGW.
+  const stubsPerTgw = new Map<string, number>();
+  const admitStub = (tgwKey: string) => {
+    if (!detail) return true;
+    const n = (stubsPerTgw.get(tgwKey) ?? 0) + 1;
+    stubsPerTgw.set(tgwKey, n);
+    if (n > MAX_STUBS_PER_TGW) { omitted.stubsCapped++; return false; }
+    return true;
+  };
   for (const l of [...live].sort((x, y) => x.id.localeCompare(y.id))) {
     if (l.kind === 'tgw') {
       if (!anchoredTgws.has(l.b) && !vpcVisible(l.a)) continue;
+      if (!vpcVisible(l.a) && !admitStub(l.b)) continue;
       edge(l, endpoint(l.a), tgwNode(l.tgw!));
     } else {
       if (!vpcVisible(l.a) && !vpcVisible(l.b)) continue;
       edge(l, endpoint(l.a), endpoint(l.b));
     }
+  }
+
+  const tgwInView = (t: Tgw) => detail ? anchoredTgws.has(`${t.owner}/${t.region}/${t.id}`)
+    : accountInScope(t.owner) && collecting.has(t.owner);
+  for (const x of liveExtras.sort((a, b) => a.id.localeCompare(b.id))) {
+    const l: Link = { id: x.id, kind: 'tgw', a: '', b: '', active: true };
+    const ownKey = `${x.tgw.owner}/${x.tgw.region}/${x.tgw.id}`;
+    if (x.peer) {
+      // TGW peering between two synced TGWs: one edge, drawn when either TGW is in view.
+      const [p, q] = [x.tgw, x.peer].sort((m, n) => `${m.owner}/${m.region}/${m.id}`.localeCompare(`${n.owner}/${n.region}/${n.id}`));
+      if (!tgwInView(p) && !tgwInView(q)) continue;
+      edge(l, tgwNode(p), tgwNode(q));
+      continue;
+    }
+    if (!tgwInView(x.tgw) || !admitStub(ownKey)) continue;
+    const peering = x.type === 'peering' || x.type === 'tgw-peering';
+    const stub = put({ id: peering ? `external:tgw:${x.peerOwner}/${x.peerId}` : `external:attachment:${x.id}`, kind: 'external',
+      parent: null, label: x.peerId || x.id, sub: peering ? `${x.type} · ${opts.aliases[x.peerOwner] || x.peerOwner}` : x.type,
+      accountId: x.peerOwner, region: peering ? '' : x.region, resourceId: x.peerId || undefined, outOfScope: true,
+      attachmentType: x.type });
+    edge(l, tgwNode(x.tgw), stub);
   }
 
   if (detail) placeDetail();
@@ -213,6 +304,7 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
     }
     for (const r of of('lambda')) { const k = inVpc(r); if (k) tile('lambda', r, k, arr(r.data.vpc_subnet_ids).map(str), str(r.data.runtime), str(r.data.state)); }
     for (const r of of('rds')) { const k = inVpc(r); if (k) tile('rds', r, k, [], str(r.data.engine), str(r.data.status)); }
+    for (const r of of('rds_proxy')) { const k = inVpc(r); if (k) tile('rds_proxy', r, k, arr(r.data.vpc_subnet_ids).map(str), str(r.data.engine_family), str(r.data.status)); }
     for (const r of of('vpc_endpoint')) {
       const k = inVpc(r);
       if (!k) continue;
@@ -277,6 +369,18 @@ export function buildNetworkTopology(rows: NetRow[], opts: {
   const finite = rows.filter((r) => detail || FLEET_TYPES.has(r.resource_type))
     .map((r) => ms(r.captured_at as unknown)).filter((n) => Number.isFinite(n));
   const capturedAt = finite.length ? new Date(Math.min(...finite)).toISOString() : null;
+
+  // Aggregate sweep state of every projected type: an empty VPC is only empty when its sources succeeded.
+  const now = opts.now ?? Date.now(), staleAfter = opts.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
+  const collection: NetCollectionSource[] = [...FLEET_TYPE_LIST, ...(detail ? DETAIL_TYPES : [])].map((type) => {
+    if (!opts.ledger) return { type, status: 'unknown', lastSuccessAt: null, stale: true };
+    const run = opts.ledger.find((l) => l.type === type);
+    const status = !run ? 'missing' : LEDGER_STATES.has(run.status) ? run.status as NetCollectionSource['status'] : 'unknown';
+    const success = run?.lastSuccessAt ? Date.parse(run.lastSuccessAt) : NaN;
+    const lastSuccessAt = Number.isFinite(success) ? new Date(success).toISOString() : null;
+    return { type, status, lastSuccessAt, stale: !Number.isFinite(success) || success > now || now - success > staleAfter };
+  });
+  const truncatedScopes = detail ? [...(opts.truncatedScopes ?? [])] : [];
   return { level: detail ? 'detail' : 'fleet', nodes: ordered, edges, omitted,
-    truncated: opts.truncated === true, capturedAt };
+    truncated: opts.truncated === true, capturedAt, truncatedScopes, collection };
 }

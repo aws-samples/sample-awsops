@@ -48,6 +48,19 @@ describe('NetworkDiagram elements', () => {
     expect(selectableVpcKey(nodes.find((n) => n.id.startsWith('tgw:'))!)).toBeNull();
     const ghost = { ...external, data: { ...external.data, net: { ...(external.data as { net: object }).net, inInventory: false } } };
     expect(selectableVpcKey(ghost)).toBeNull();
+    // Unknown (the fleet read was cut) may still hold rows, so it stays expandable.
+    const unknown = { ...external, data: { ...external.data, net: { ...(external.data as { net: object }).net, inInventory: undefined } } };
+    expect(selectableVpcKey(unknown)).toBe(`${B}/${R}/vpc-bbbbbbbb`);
+  });
+
+  it('never offers a non-VPC attachment stub as a VPC selection', () => {
+    const vpn = buildNetworkTopology([...rows, row('transit_gateway_attachment', 'self', 'tgw-attach-0000000000000000v', {
+      transit_gateway_id: 'tgw-0123456789abcdef0', transit_gateway_owner_id: A, attached_resource_type: 'vpn',
+      attached_resource_id: 'vpn-0123456789abcdef0', resource_owner_id: A, state: 'available' })],
+    { hostAccountId: A, aliases: {}, selection: { accounts: [A], vpcs: [] } });
+    const stub = toFlowElements(vpn, 'light').nodes.find((n) => n.id === 'external:attachment:tgw-attach-0000000000000000v')!;
+    expect(stub).toBeTruthy();
+    expect(selectableVpcKey(stub)).toBeNull();
   });
 
   it('renders dashed peering edges when a peering end is in scope', () => {

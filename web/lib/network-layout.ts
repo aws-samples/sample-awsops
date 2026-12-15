@@ -13,7 +13,7 @@ const LEAF: Partial<Record<NetKind, { w: number; h: number }>> = {
   vpc: { w: 200, h: 60 }, tgw: { w: 160, h: 52 }, external: { w: 190, h: 52 },
 };
 const EMPTY_SUBNET = { w: 220, h: 64 };
-const TILE_KINDS = new Set<NetKind>(['igw', 'nat', 'vpce', 'ec2', 'alb', 'nlb', 'rds', 'lambda', 'more']);
+const TILE_KINDS = new Set<NetKind>(['igw', 'nat', 'vpce', 'ec2', 'alb', 'nlb', 'rds', 'rds_proxy', 'lambda', 'more']);
 
 type Size = { w: number; h: number };
 type Pos = { x: number; y: number };
