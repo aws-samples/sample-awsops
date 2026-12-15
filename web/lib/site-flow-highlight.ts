@@ -2,7 +2,7 @@
 // Walks the composed site graph for one normalized path: a CDN follows only the behavior the path selects, the
 // walk stops at workloads, and route templates continue it over traced edges. Page→API inference is recorded only
 // in `inferred` (never on edges). Uncertain hops stop the walk and add a gap instead of a confident highlight.
-import type { FlowEdge, FlowNode, FlowRule } from './flow-topology';
+import type { FlowApiRoute, FlowEdge, FlowNode, FlowRule } from './flow-topology';
 import { matchBehavior, type CfBehavior } from './cf-behaviors';
 import { globMatch } from './glob-match';
 import { inferApiRoutes } from './route-template';
@@ -49,6 +49,96 @@ function albForwardTargets(allTgEdges: FlowEdge[], host: string | null, path: st
     return hits.some((x) => x.rule.other || tooLong(x.rule)) ? null : new Set(hits.map((x) => x.target));
   }
   return null;
+}
+
+/** A parsed HTTP API route key: `$default`, or a method (`ANY` = every method not named) and path segments, with
+ *  `greedy` for a trailing `{name+}` (not among `segs`). null = not an HTTP route key (e.g. a WebSocket `$connect`). */
+export type ApiKey = 'default' | { method: string; segs: string[]; greedy: boolean };
+const VAR = /^\{[^{}/+]+\}$/, GREEDY = /^\{[^{}/+]+\+\}$/;
+export function parseRouteKey(key: string): ApiKey | null {
+  if (key === '$default') return 'default';
+  const m = key.match(/^([A-Z]+) (\/\S*)$/);
+  if (!m) return null;
+  const segs = m[2].split('/').filter(Boolean);
+  const greedy = segs.length > 0 && GREEDY.test(segs[segs.length - 1]);
+  const fixed = greedy ? segs.slice(0, -1) : segs;
+  // A variable is a whole segment; a greedy one only ends the path. Anything else in braces is not understood.
+  if (fixed.some((x) => (x.includes('{') || x.includes('}')) && !VAR.test(x))) return null;
+  return { method: m[1], segs: fixed, greedy };
+}
+/** Route segments against request segments: literal segments must be equal (case-sensitive); a variable takes one. */
+const segsMatch = (k: { segs: string[]; greedy: boolean }, p: string[]) =>
+  (k.greedy ? p.length > k.segs.length : p.length === k.segs.length) && k.segs.every((x, i) => VAR.test(x) || x === p[i]);
+/** Literal segments outrank variables position by position; a longer greedy prefix outranks a shorter one. */
+const specificity = (k: { segs: string[] }) => k.segs.map((x) => (VAR.test(x) ? 1 : 2));
+const cmpSpec = (a: number[], b: number[]) => {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (b[i] ?? 0) - (a[i] ?? 0);
+  return 0;
+};
+/** A route as matched: its parsed key (null: not understood) and the backend it reaches (null: no drawn backend). */
+export type ApiRoute = { key: ApiKey | null; target: string | null };
+
+/**
+ * The route API Gateway selects for one method and request path segments (method '' = a method no route names):
+ * a full match first, then a greedy `{proxy+}` match, then `$default` (its documented order); `ANY` serves the
+ * methods a route does not name. undefined = no route matches; null = undecidable: two equally specific routes, or an
+ * `ANY` route outranking a less specific route for the method itself (the documentation does not order those).
+ */
+export function selectApiRoute<R extends ApiRoute>(routes: R[], method: string, p: string[]): R | null | undefined {
+  const paths = routes.filter((r): r is R & { key: Exclude<ApiKey, 'default'> } => r.key !== null && r.key !== 'default');
+  for (const greedy of [false, true]) {
+    const hits = paths.filter((r) => r.key.greedy === greedy && (r.key.method === method || r.key.method === 'ANY')
+      && segsMatch(r.key, p)).sort((a, b) => cmpSpec(specificity(a.key), specificity(b.key))
+      || Number(b.key.method === method) - Number(a.key.method === method));
+    if (!hits.length) continue;
+    const [best, next] = hits;
+    if (next && !cmpSpec(specificity(best.key), specificity(next.key)) && (best.key.method === method) === (next.key.method === method)) return null;
+    if (best.key.method === 'ANY' && hits.some((h) => h.key.method === method)) return null;
+    return best;
+  }
+  return routes.find((r) => r.key === 'default');
+}
+
+/**
+ * The backends one request path can reach through an HTTP API, over every method (the walk does not know it).
+ * Returns the reached edge targets (empty: no route matches), or null when that cannot be decided: a key that is not
+ * an HTTP route key, an undecidable selection, or a selected route whose integration has no drawn backend.
+ */
+function apiRouteTargets(routes: ApiRoute[], p: string[]): Set<string> | null {
+  if (routes.some((r) => r.key === null)) return null;
+  const named = routes.flatMap((r) => (r.key && r.key !== 'default' && r.key.method !== 'ANY' ? [r.key.method] : []));
+  const reached = new Set<string>();
+  for (const method of [...new Set(named), '']) {
+    const pick = selectApiRoute(routes, method, p);
+    if (pick === null || (pick && pick.target === null)) return null;
+    if (pick) reached.add(pick.target!);
+  }
+  return reached;
+}
+
+/**
+ * API Gateway → the backends a request path reaches, or null when that cannot be decided (see apiRouteTargets; also
+ * a WebSocket API, an unknown path, or several backends without route data). Stages are not in inventory: the path
+ * is read both as sent to the `$default` stage and with its first segment as a stage name. A reading no route
+ * matches is dropped; readings that reach different backends are undecidable; no reading matching gives an empty set.
+ */
+function apiForwardTargets(api: FlowNode | undefined, apiEdges: FlowEdge[], path: string | null): Set<string> | null {
+  const withData = apiEdges.filter((e) => e.apiRoutes);
+  if (!withData.length) return apiEdges.length === 1 ? new Set([apiEdges[0].target]) : null;
+  const row = api?.meta?.row as Record<string, unknown> | undefined;
+  if (String(row?.protocol_type ?? '').toUpperCase() === 'WEBSOCKET' || path === null) return null;
+  const routes = new Map<string, ApiRoute>(); // `other` routes repeat on every edge of the API: one entry per key
+  for (const e of withData) for (const r of e.apiRoutes as FlowApiRoute[]) {
+    if (r.other) { if (!routes.has(`other:${r.key}`)) routes.set(`other:${r.key}`, { key: parseRouteKey(r.key), target: null }); }
+    else routes.set(`${e.id}:${r.key}`, { key: parseRouteKey(r.key), target: e.target });
+  }
+  const segs = path.split('/').filter(Boolean);
+  const readings = [segs, ...(segs.length ? [segs.slice(1)] : [])].map((p) => apiRouteTargets([...routes.values()], p));
+  if (readings.some((r) => r === null)) return null;
+  const matched = (readings as Set<string>[]).filter((r) => r.size);
+  if (!matched.length) return new Set();
+  const [first] = matched;
+  return matched.every((r) => r.size === first.size && [...r].every((t) => first.has(t))) ? first : null;
 }
 
 /** A CloudFront behavior's origin: whether it still sees the site host, and its normalized OriginPath (null unknown). */
@@ -107,12 +197,20 @@ export function computeHighlight(input: HighlightInput): NonNullable<SiteFlow['h
       const kind = nodes.get(cur)?.kind;
       if (kind === 'workload') { gateways.set(key, [cur, req]); continue; }
       let forward: Set<string> | null = null;
-      if (keepN.get(cur)?.kind === 'alb') {
+      const flowKind = keepN.get(cur)?.kind;
+      const knownPath = req.path !== null && req.path.length > MAX_PATH ? null : req.path;
+      if (flowKind === 'alb') {
         const tgEdges = (out.get(cur) ?? []).filter((e) => nodes.get(e.target)?.kind === 'tg').map((e) => flowEdges.get(e.id))
           .filter((e): e is FlowEdge => !!e);
         if (tgEdges.length) {
-          forward = albForwardTargets(tgEdges, req.host, req.path !== null && req.path.length > MAX_PATH ? null : req.path);
+          forward = albForwardTargets(tgEdges, req.host, knownPath);
           if (!forward) { gapSink.add('rule_unresolved'); forward = new Set(); }
+        }
+      } else if (flowKind === 'apigw') { // every outgoing edge of an API is an integration's backend
+        const apiEdges = (out.get(cur) ?? []).map((e) => flowEdges.get(e.id)).filter((e): e is FlowEdge => !!e);
+        if (apiEdges.length) {
+          forward = apiForwardTargets(keepN.get(cur), apiEdges, knownPath);
+          if (!forward?.size) { gapSink.add('rule_unresolved'); forward = new Set(); } // undecidable, or no route matches
         }
       }
       let next: Req = kind === 'dns' || kind === 'cdn' ? req : { host: null, path: req.path };
@@ -123,7 +221,7 @@ export function computeHighlight(input: HighlightInput): NonNullable<SiteFlow['h
       }
       for (const e of out.get(cur) ?? []) {
         if (kind === 'cdn' && e.target !== selected.get(cur)) continue;
-        if (forward && nodes.get(e.target)?.kind === 'tg' && !forward.has(e.target)) continue;
+        if (forward && (flowKind === 'apigw' || nodes.get(e.target)?.kind === 'tg') && !forward.has(e.target)) continue;
         const tk = nodes.get(e.target)?.kind;
         if (tk === 'service' || tk === 'datastore') continue;
         into.edges.add(e.id); queue.push([e.target, next]);
