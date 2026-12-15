@@ -109,6 +109,21 @@ export const TERMS: Record<string, Pair> = {
     zh: '没有路由数据或没有与请求路径匹配的路由，因此路径高亮在路由未知处停止。',
     ja: 'ルート情報がないか、リクエストパスに一致するルートがないため、パスの強調表示はルートが不明な地点で止まります。',
   },
+  '일부 구간의 다음 리소스(로드 밸런서·API Gateway 원본이나 백엔드, CloudFront 원본 그룹)를 불러온 인벤토리에서 찾지 못해 흐름이 그 지점에서 끝납니다. 선택하지 않은 계정이나 리전에 있거나 동기화되지 않았을 수 있습니다.': {
+    en: 'The next resource of some hops (a load balancer or API Gateway origin or backend, a CloudFront origin group) is not in the loaded inventory, so the flow ends there. It may be in an account or region that is not selected, or not synced.',
+    zh: '部分环节的下一个资源（负载均衡器或 API Gateway 源站/后端、CloudFront 源站组）不在已加载的清单中，因此流程在该处结束。它可能位于未选择的账户或区域中，或尚未同步。',
+    ja: '一部の区間の次のリソース（ロードバランサーや API Gateway のオリジン・バックエンド、CloudFront オリジングループ）が読み込んだインベントリにないため、フローはその地点で終わります。選択していないアカウントやリージョンにあるか、同期されていない可能性があります。',
+  },
+  '이 호스트의 DNS 레코드에 가중치·장애 조치 같은 라우팅 정책이 있어, 강조된 경로 중 실제 요청은 그중 하나를 따릅니다.': {
+    en: 'This host\'s DNS records use a routing policy such as weighted or failover, so an actual request follows only one of the highlighted paths.',
+    zh: '此主机的 DNS 记录使用加权或故障转移等路由策略，因此实际请求只会沿高亮路径中的一条前进。',
+    ja: 'このホストの DNS レコードには加重やフェイルオーバーなどのルーティングポリシーがあるため、実際のリクエストは強調表示された経路のうち一つだけをたどります。',
+  },
+  'ECS·EC2·Lambda 대상 이후의 서비스 호출과 데이터 저장소는 수집하지 않아 흐름이 해당 대상에서 끝납니다.': {
+    en: 'Service calls and datastores behind ECS, EC2 and Lambda targets are not collected, so the flow ends at those targets.',
+    zh: '不采集 ECS、EC2 和 Lambda 目标之后的服务调用和数据存储，因此流程在这些目标处结束。',
+    ja: 'ECS・EC2・Lambda のターゲット以降のサービス呼び出しとデータストアは収集しないため、フローはそのターゲットで終わります。',
+  },
   '경로별 트레이스 집계가 일부만 확인되어 경로 강조가 일부 경로를 따라가지 못할 수 있습니다.': {
     en: 'Per-route trace aggregates were only partly confirmed, so path highlighting may miss some routes.',
     zh: '按路由的链路追踪汇总仅部分确认，路径高亮可能无法跟随部分路由。',
