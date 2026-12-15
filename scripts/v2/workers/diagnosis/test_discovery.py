@@ -290,6 +290,20 @@ def metric_response(kwargs, *, status="Complete", samples=336):
         for q in kwargs["MetricDataQueries"]]}
 
 
+def test_summary_names_statistic_period_and_window():
+    s = discovery._summary([10.0, 30.0], statistic="Maximum")
+    assert s == {"min": 10.0, "max": 30.0, "mean": 20.0, "samples": 2,
+                 "statistic": "Maximum", "period": 3600, "window": "14d"}
+
+
+def test_empty_metric_series_still_names_statistic_period_and_window(provider):
+    provider.metrics = lambda kwargs: metric_response(kwargs, samples=0)
+    bundle = discovery.collect(Database([inventory("ec2", I1, {"instance_type": "m7g.large"})]), ACCOUNT, Budget())
+    leaf = evidence(bundle, "metrics")[0]["facts"]["metrics"]["CPUUtilization"]["Maximum"]
+    assert leaf == {"samples": 0, "status": "Complete", "unit": "Percent",
+                    "statistic": "Maximum", "period": 3600, "window": "14d"}
+
+
 def test_metrics_are_14_day_regional_and_use_actual_rds_dimensions(provider):
     provider.metrics = metric_response
     db = Database([inventory("ec2", I1, {"instance_type": "m7g.large"}),
@@ -852,7 +866,8 @@ def test_evidence_index_retains_native_metrics_and_provider_shapes(provider):
     bundle = discovery.collect(Database([inventory("ec2", I1, {"instance_type": "m7g.xlarge"})]), ACCOUNT, Budget())
     admitted = EvidenceIndex(bundle, ACCOUNT).admitted_bundle()
     metric = evidence(admitted, "metrics")[0]["facts"]["metrics"]["CPUUtilization"]["Maximum"]
-    assert metric == {"min": 25.0, "max": 25.0, "mean": 25.0, "samples": 336, "status": "Complete", "unit": "Percent"}
+    assert metric == {"min": 25.0, "max": 25.0, "mean": 25.0, "samples": 336, "status": "Complete", "unit": "Percent",
+                      "statistic": "Maximum", "period": 3600, "window": "14d"}
     provider_fact = evidence(admitted, "provider_sizing")[0]["facts"]
     assert (provider_fact["rank"], provider_fact["currency"], provider_fact["generation_time"]) == (1, "USD", NOW.isoformat())
     assert provider_fact["guard_hits"] == ["protected_tag:dr"]

@@ -11,7 +11,8 @@ MAX_PAGES = 3
 MAX_RESOURCES = 8
 MAX_METRICS = 500
 PERIOD = 3600
-EXPECTED = 14 * 24
+WINDOW_DAYS = 14
+EXPECTED = WINDOW_DAYS * 24
 
 
 class CollectionGap(ValueError):
@@ -88,7 +89,7 @@ def collect(client, resources, start, end, budget):
     output = {r["id"]: {"complete": False, "reason": "memory_metric_absent", "sample_ratio": 0}
               for r in resources}
     start, end = _utc(start), _utc(end)
-    if not start or not end or end - start != dt.timedelta(days=14):
+    if not start or not end or end - start != dt.timedelta(days=WINDOW_DAYS):
         return {rid: {**row, "reason": "memory_metric_window_invalid"} for rid, row in output.items()}
     selected = {}
     for resource in resources[:MAX_RESOURCES]:
@@ -181,7 +182,8 @@ def collect(client, resources, start, end, budget):
                 and _qualified(row["samples"], start, end))
         summary = {"samples": len(values), "status": "Complete" if good else "incomplete",
                    "unit": "Percent", "namespace": "CWAgent", "metric_name": "mem_used_percent",
-                   "dimensions": metric["Dimensions"], "period": PERIOD, "statistic": "Maximum"}
+                   "dimensions": metric["Dimensions"], "period": PERIOD, "statistic": "Maximum",
+                   "window": f"{WINDOW_DAYS}d"}
         if values:
             summary.update(min=min(values), max=max(values), mean=sum(values) / len(values))
         output[resource["id"]] = {"complete": good, "metric": summary,

@@ -904,8 +904,14 @@ _UNITS = {
 }
 
 
-def _summary(values):
-    return {"min": min(values), "max": max(values), "mean": sum(values) / len(values), "samples": len(values)}
+def _labels(statistic, period=PERIOD, window_days=METRIC_DAYS):
+    # The leaf names its own basis: the evidence filter can quote it without its parent key.
+    return {"statistic": statistic, "period": period, "window": f"{window_days}d"}
+
+
+def _summary(values, *, statistic, period=PERIOD, window_days=METRIC_DAYS):
+    return {"min": min(values), "max": max(values), "mean": sum(values) / len(values), "samples": len(values),
+            **_labels(statistic, period, window_days)}
 
 
 def _metrics(bundle, budget, resources, *, client_factory=None):
@@ -987,9 +993,9 @@ def _metrics(bundle, budget, resources, *, client_factory=None):
                     else:
                         ratios.append(min(1, len(vals) / (METRIC_DAYS * 24)) if good else 0)
                     statuses.extend(status or ["missing"])
-                    metrics.setdefault(name, {})[stat] = {**(_summary(vals) if vals else {"samples": 0}),
-                                                          "status": "Complete" if good else "incomplete",
-                                                          "unit": _UNITS[name]}
+                    metrics.setdefault(name, {})[stat] = {
+                        **(_summary(vals, statistic=stat) if vals else {"samples": 0, **_labels(stat)}),
+                        "status": "Complete" if good else "incomplete", "unit": _UNITS[name]}
                 io_names = ("EBSReadBytes", "EBSWriteBytes") if r["kind"] == "ec2" else ("ReadIOPS", "WriteIOPS")
                 missing_io = any(not any(v.get("samples", 0) > 0 and v.get("status") == "Complete"
                                          for v in metrics.get(name, {}).values()) for name in io_names)

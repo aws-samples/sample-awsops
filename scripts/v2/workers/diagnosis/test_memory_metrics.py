@@ -83,7 +83,7 @@ def test_measured_scoped_series_preserves_dimensions_and_enables_memory():
     assert item["metric"] == {"min": 35.0, "max": 35.0, "mean": 35.0, "samples": 336,
         "status": "Complete", "unit": "Percent", "namespace": "CWAgent",
         "metric_name": "mem_used_percent", "dimensions": DIMS, "period": 3600,
-        "statistic": "Maximum"}
+        "statistic": "Maximum", "window": "14d"}
     listings = next(args for op, args in cw.calls if op == "list_metrics")
     assert listings["Dimensions"] == [{"Name": "InstanceId", "Value": I1}]
     assert listings["IncludeLinkedAccounts"] is False
