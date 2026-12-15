@@ -6,6 +6,7 @@ import { inventoryAccounts, inventoryAttempt, inventoryCounts, inventorySnapshot
 import { graphTransaction, graphReadTransaction, GraphReadBusy, GraphReadDeadline } from './graph-transaction';
 import { HOST_ONLY_TREND_TYPES } from './trend-utils';
 import { buildFlowGraph } from './flow-topology';
+import { buildInfraGraph, INFRA_CONTEXT_RELATIONS } from './infra-topology';
 
 it('uses the existing SDK host-only type contract for member reads', () => {
   const types = ['vpc', ...HOST_ONLY_TREND_TYPES];
@@ -151,6 +152,47 @@ describe.skipIf(!socket)('bounded inventory reads on disposable PostgreSQL17', (
     expect(graph.edges.find(edge => edge.source === 'alb:arn:lb' && edge.target === 'tg:tg')?.label).toMatch(/default :8443/);
     expect(graph.edges.find(edge => edge.source === 'alb:arn:lb' && edge.target === 'tg:tg')?.label).toMatch(/\/orders :443/);
     expect(graph.edges.find(edge => edge.source === 'apigw:api')?.label).toBe('GET /orders');
+  });
+  it('reduces SG references and nested placement to the consumed infra fields and builds their edges', async () => {
+    const point = at();
+    const types = ['vpc', 'security_group', 'opensearch', 'msk'];
+    for (const type of types) await pool.query(`INSERT INTO inventory_sync_runs(resource_type,status,started_at,finished_at,last_success_at,row_count,unknown_attribute_count)
+      VALUES ($1,'succeeded',$2,$2,$2,1,0)`, [type, point]);
+    const rows: [string, string, object][] = [
+      ['vpc', 'vpc-1', { vpc_id: 'vpc-1', owner_id: '111111111111' }],
+      ['security_group', 'sg-a', { group_id: 'sg-a', vpc_id: 'vpc-1', owner_id: '111111111111' }],
+      ['security_group', 'sg-b', { group_id: 'sg-b', vpc_id: 'vpc-1', owner_id: '111111111111',
+        ip_permissions: [
+          { IpProtocol: 'tcp', FromPort: 22, ToPort: 22, IpRanges: [{ CidrIp: '10.0.0.0/8', Description: 'CIDR_ONLY'.repeat(500) }], UserIdGroupPairs: [] },
+          { IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432, UserIdGroupPairs: [{ GroupId: 'sg-a', UserId: '111111111111', Description: 'PAIR_NOTE' }] },
+          'malformed', { IpProtocol: '-1', UserIdGroupPairs: 'malformed' },
+        ],
+        ip_permissions_egress: { malformed: true } }],
+      ['opensearch', 'search', { domain_name: 'search', vpc_options: { VPCId: 'vpc-1', SubnetIds: ['subnet-1'],
+        SecurityGroupIds: ['sg-a'], AvailabilityZones: ['UNUSED_AZ'] } }],
+      ['msk', 'stream', { cluster_name: 'stream', provisioned: { BrokerNodeGroupInfo: { ClientSubnets: ['subnet-1'],
+        SecurityGroups: ['sg-b'], InstanceType: 'UNUSED_TYPE' }, CurrentBrokerSoftwareInfo: { KafkaVersion: 'UNUSED_VERSION' } } }],
+    ];
+    for (const [type, id, data] of rows) await pool.query(`INSERT INTO inventory_resources(resource_type,resource_id,region,data,captured_at)
+      VALUES ($1,$2,'fixture',$3::jsonb,$4)`, [type, id, JSON.stringify(data), point]);
+    const snapshot = await inventorySnapshot(pool, 'infra', 'self', types);
+    expect(snapshot.truncated).toBe(false);
+    const data = (id: string) => snapshot.rows.find(row => row.resource_id === id)?.data as Record<string, unknown>;
+    expect(data('sg-b').ip_permissions).toEqual([{ IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432,
+      UserIdGroupPairs: [{ GroupId: 'sg-a', UserId: '111111111111' }] }]);
+    expect(data('sg-b').ip_permissions_egress).toEqual([]);
+    expect(data('search').vpc_options).toEqual({ VPCId: 'vpc-1', SubnetIds: ['subnet-1'], SecurityGroupIds: ['sg-a'] });
+    expect(data('stream').provisioned).toEqual({ BrokerNodeGroupInfo: { ClientSubnets: ['subnet-1'], SecurityGroups: ['sg-b'] } });
+    expect(JSON.stringify(snapshot.rows)).not.toMatch(/CIDR_ONLY|PAIR_NOTE|UNUSED_/);
+    const flow = await inventorySnapshot(pool, 'flow', 'self', ['security_group']);
+    expect(JSON.stringify(flow.rows)).not.toContain('ip_permissions');
+    const of = (type: string) => snapshot.rows.filter(row => row.resource_type === type);
+    const graph = buildInfraGraph({ resources: [...of('opensearch'), ...of('msk')], vpcs: of('vpc'), subnets: [],
+      securityGroups: of('security_group') }, 'self');
+    const rel = (r: string) => graph.edges.filter(edge => edge.rel === r).map(edge => `${edge.source}>${edge.target}`);
+    expect(rel(INFRA_CONTEXT_RELATIONS.sgAllows)).toHaveLength(1);
+    expect(rel('infra:in_vpc').some(edge => edge.startsWith('opensearch:'))).toBe(true);
+    expect(rel('infra:uses_sg').some(edge => edge.startsWith('msk:'))).toBe(true);
   });
   it('keeps 400 target identities/ports/health states after dropping unused diagnostic payload', async () => {
     const targets = Array.from({ length: 400 }, (_, i) => ({ Target: { Id: `2001:db8::${i+1}`, Port: 8080, AvailabilityZone: 'unused' },

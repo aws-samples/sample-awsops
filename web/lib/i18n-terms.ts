@@ -1943,6 +1943,7 @@ export const TERMS: Record<string, Pair> = {
   '서비스 맵 →': { en: 'Service Map →', zh: '服务地图 →', ja: 'サービスマップ →' },
   '그래프로 그릴 리소스가 없습니다. (cloudfront/alb/nlb/target_group sync 확인 — target_group은 steampipe 동기화 후 채워집니다.)': { en: 'No resources to draw the graph. (Check cloudfront/alb/nlb/target_group sync — target_group is populated after a Steampipe sync.)', zh: '没有可绘制图表的资源。（请检查 cloudfront/alb/nlb/target_group 同步情况 — target_group 在 Steampipe 同步后才会填充。）', ja: 'グラフを描画するリソースがありません。（cloudfront/alb/nlb/target_group の sync を確認 — target_group は Steampipe 同期後に反映されます。）' },
   '조회 실패:': { en: 'Fetch failed:', zh: '查询失败：', ja: '照会失敗:' },
+  '서브넷 행을 불러오지 못해 VPC 아래 표시한 리소스': { en: 'Resources shown under their VPC because their subnet row was not loaded', zh: '因未加载子网行而显示在 VPC 下的资源', ja: 'サブネット行を読み込めなかったため VPC の下に表示したリソース' },
   '그래프 시점:': { en: 'Graph as of:', zh: '图谱时间点：', ja: 'グラフ時点:' },
   '← 트래픽 흐름': { en: '← Traffic flow', zh: '← 流量图', ja: '← トラフィックフロー' },
   '서비스 맵 (trace)': { en: 'Service Map (trace)', zh: '服务地图 (trace)', ja: 'サービスマップ (trace)' },

@@ -25,7 +25,7 @@ const fixture = (): InfraMapInput => ({
   alb: [row('alb-x', { name: 'edge', vpc_id: 'vpc-a', state_code: 'active', scheme: 'internal', availability_zones: [{ SubnetId: 'subnet-a1' }, { SubnetId: 'subnet-a2' }] })],
   rds: [row('db-1', { engine: 'aurora-postgresql', status: 'available', class: 'db.serverless', vpc_id: 'vpc-a' })],
   nat: [row('nat-1', { vpc_id: 'vpc-a', subnet_id: 'subnet-a1', state: 'available' })],
-  tgwAttachments: [{ tgwId: 'tgw-1', resourceType: 'vpc', resourceId: 'vpc-b' }],
+  tgwAttachment: [row('tgw-attach-1', { transit_gateway_id: 'tgw-1', attached_resource_type: 'vpc', attached_resource_id: 'vpc-b' })],
 });
 
 describe('buildInfraMap', () => {
@@ -88,13 +88,13 @@ describe('buildInfraMap', () => {
   });
 
   it('skips TGW attachment edges in failed/deleting states', () => {
-    const input = { ...fixture(), tgwAttachments: [{ tgwId: 'tgw-1', resourceType: 'vpc', resourceId: 'vpc-b', state: 'deleting' }] };
+    const input = { ...fixture(), tgwAttachment: [row('tgw-attach-1', { transit_gateway_id: 'tgw-1', attached_resource_type: 'vpc', attached_resource_id: 'vpc-b', state: 'deleting' })] };
     const g = buildInfraMap(input);
     expect(g.edges.some((e) => e.source === nid('tgw', 'tgw-1'))).toBe(false);
   });
 
   it('skips TGW attachment edges in pending states too (allowlist)', () => {
-    const input = { ...fixture(), tgwAttachments: [{ tgwId: 'tgw-1', resourceType: 'vpc', resourceId: 'vpc-b', state: 'pendingAcceptance' }] };
+    const input = { ...fixture(), tgwAttachment: [row('tgw-attach-1', { transit_gateway_id: 'tgw-1', attached_resource_type: 'vpc', attached_resource_id: 'vpc-b', state: 'pendingAcceptance' })] };
     expect(buildInfraMap(input).edges.some((e) => e.source === nid('tgw', 'tgw-1'))).toBe(false);
   });
 
@@ -104,6 +104,70 @@ describe('buildInfraMap', () => {
     const g = buildInfraMap({ ...empty(), alb: [a, b] });
     expect(g.nodes.filter((n) => n.kind === 'alb')).toHaveLength(2);
     expect(new Set(g.nodes.map((n) => n.id)).size).toBe(g.nodes.length);
+  });
+
+  describe('multi-account scope', () => {
+    const A = '111111111111', B = '222222222222', R = 'ap-northeast-2';
+    const inv = (account_id: string, resource_id: string, data: Record<string, unknown>): InvRow => ({ account_id, region: R, resource_id, data });
+    const att = (account_id: string, id: string, tgwOwner: string, vpc: string, vpcOwner: string, state = 'available') =>
+      inv(account_id, id, { transit_gateway_id: 'tgw-0123456789abcdef0', transit_gateway_owner_id: tgwOwner,
+        attached_resource_type: 'vpc', attached_resource_id: vpc, resource_owner_id: vpcOwner, state });
+
+    it('draws one node for a RAM-shared VPC and subnet listed by owner and participant, and keeps the TGW edge', () => {
+      const g = buildInfraMap({ ...empty(),
+        vpc: [inv(A, 'vpc-aaaaaaaa', { owner_id: A, name: 'shared' }), inv(B, 'vpc-aaaaaaaa', { owner_id: A, name: 'shared' })],
+        subnet: [inv(A, 'subnet-1', { owner_id: A, vpc_id: 'vpc-aaaaaaaa' }), inv(B, 'subnet-1', { owner_id: A, vpc_id: 'vpc-aaaaaaaa' })],
+        // The participant's instance sits in the shared subnet.
+        ec2: [inv(B, 'i-0123456789abcdef0', { vpc_id: 'vpc-aaaaaaaa', subnet_id: 'subnet-1' })],
+        tgw: [inv(A, 'tgw-0123456789abcdef0', { owner_id: A, state: 'available' })],
+        tgwAttachment: [att(A, 'tgw-attach-a', A, 'vpc-aaaaaaaa', A)],
+      });
+      expect(g.nodes.filter((n) => n.kind === 'vpc').map((n) => n.id)).toEqual([`vpc:${A}/${R}/vpc-aaaaaaaa`]);
+      expect(g.nodes.filter((n) => n.kind === 'subnet').map((n) => n.id)).toEqual([`subnet:${A}/${R}/subnet-1`]);
+      expect(g.edges).toContainEqual({ source: `tgw:${A}/${R}/tgw-0123456789abcdef0`, target: `vpc:${A}/${R}/vpc-aaaaaaaa` });
+      expect(g.edges).toContainEqual({ source: `subnet:${A}/${R}/subnet-1`, target: `ec2:${B}/${R}/i-0123456789abcdef0` });
+      expect(g.edges.filter((e) => e.target === `subnet:${A}/${R}/subnet-1`)).toHaveLength(1);
+    });
+
+    it('draws one TGW node and one edge for a shared TGW attachment seen by owner and member', () => {
+      const g = buildInfraMap({ ...empty(),
+        vpc: [inv(B, 'vpc-bbbbbbbb', { owner_id: B })],
+        tgw: [inv(A, 'tgw-0123456789abcdef0', { owner_id: A }), inv(B, 'tgw-0123456789abcdef0', { owner_id: A })],
+        tgwAttachment: [att(A, 'tgw-attach-b', A, 'vpc-bbbbbbbb', B), att(B, 'tgw-attach-b', A, 'vpc-bbbbbbbb', B)],
+      });
+      expect(g.nodes.filter((n) => n.kind === 'tgw')).toHaveLength(1);
+      expect(g.edges.filter((e) => e.source.startsWith('tgw:'))).toEqual([
+        { source: `tgw:${A}/${R}/tgw-0123456789abcdef0`, target: `vpc:${B}/${R}/vpc-bbbbbbbb` }]);
+    });
+
+    it('withholds an attachment whose copies name different VPCs, and skips non-VPC attachments', () => {
+      const g = buildInfraMap({ ...empty(),
+        vpc: [inv(A, 'vpc-aaaaaaaa', { owner_id: A }), inv(B, 'vpc-bbbbbbbb', { owner_id: B })],
+        tgw: [inv(A, 'tgw-0123456789abcdef0', { owner_id: A })],
+        tgwAttachment: [att(A, 'tgw-attach-x', A, 'vpc-aaaaaaaa', A), att(B, 'tgw-attach-x', A, 'vpc-bbbbbbbb', B),
+          inv(A, 'tgw-attach-v', { transit_gateway_id: 'tgw-0123456789abcdef0', transit_gateway_owner_id: A,
+            attached_resource_type: 'vpn', attached_resource_id: 'vpn-0123', resource_owner_id: A, state: 'available' })],
+      });
+      expect(g.edges.filter((e) => e.source.startsWith('tgw:'))).toEqual([]);
+    });
+  });
+
+  it('marks compute and NAT whose subnet row was not loaded instead of silently placing them at the VPC', () => {
+    const g = buildInfraMap({ ...empty(),
+      vpc: [row('vpc-a')],
+      ec2: [row('i-1', { vpc_id: 'vpc-a', subnet_id: 'subnet-cut-by-limit', private_ip_address: '10.0.0.5' })],
+      nat: [row('nat-1', { vpc_id: 'vpc-a', subnet_id: 'subnet-cut-by-limit' })],
+      rds: [row('db-1', { vpc_id: 'vpc-a' })],
+    });
+    const node = (id: string) => g.nodes.find((n) => n.id === id)!;
+    for (const id of [nid('ec2', 'i-1'), nid('nat', 'nat-1')]) {
+      expect(node(id)).toMatchObject({ subnetUnresolved: true });
+      expect(node(id).badge).toContain('subnet-unresolved');
+      expect(g.edges).toContainEqual({ source: nid('vpc', 'vpc-a'), target: id });
+    }
+    expect(node(nid('ec2', 'i-1')).badge).toBe('10.0.0.5 · subnet-unresolved');
+    // RDS names no subnet by design: a VPC-level placement is not a cut.
+    expect(node(nid('rds', 'db-1')).subnetUnresolved).toBeUndefined();
   });
 });
 

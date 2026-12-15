@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { FLOW_INPUT_KEY, FLOW_ENRICHMENT } from './flow-inventory-types';
 import { buildFlowGraph, type FlowInput, type FlowKind } from './flow-topology';
-import { buildInfraGraph, type Row } from './infra-topology';
+import { buildInfraGraph, INFRA_CONTEXT_RELATIONS, type Row } from './infra-topology';
 import type { TraceSource, TraceRead, TraceSpan, ServiceGraphCall, SourceRead } from './trace-source';
 import { buildTraceGraph, type InfraNodeLike } from './trace-graph';
 import { graphDiagnostic, inventorySourcesStale, writeGraphState, type GraphAttempt, type GraphClass } from './graph-state';
 import { currentAccountId } from './account';
 import { GraphReadBusy, GraphReadDeadline } from './graph-transaction';
 import { redactInventorySecrets } from './inventory-redaction';
-import { graphTransaction, inventoryAccounts, inventoryCounts, inventorySnapshot, inventoryAttempt, inventoryTypesForAccount, recordUnattempted, INFRA_TYPES, type InventoryRow } from './graph-inventory';
+import { graphTransaction, inventoryAccounts, inventoryCounts, inventorySnapshot, inventoryAttempt, inventoryTypesForAccount, recordUnattempted, INFRA_TYPES, INFRA_PLACEMENT_ENRICHMENT, type InventoryRow } from './graph-inventory';
 export { resolveInfraRef } from './trace-graph';
 
 /** Structural (duck-typed) interface for a Prometheus/Mimir service-graph metrics source — matches
@@ -28,8 +28,9 @@ interface MetricsCallsSourceLike {
 // Metadata inputs are not inventory arrays. Cached flow labels are configuration facts, not live ownership proof.
 // The saved flow class omits L7 display labels. Only their consumers should spend the inventory budget on them.
 const TYPES = Object.keys(FLOW_INPUT_KEY).filter(type => type !== 'apigatewayv2_route' && type !== 'alb_listener_rule');
-// Infra sources that only add DB endpoint nodes for trace binding.
-const INFRA_ENRICHMENT: ReadonlySet<string> = new Set(['rds_cluster', 'rds_proxy']);
+// Infra sources that only add DB endpoint nodes for trace binding, or optional placement
+// (VPC endpoints, OpenSearch VPC domains, MSK brokers): their sweep never blocks publication.
+const INFRA_ENRICHMENT: ReadonlySet<string> = new Set(['rds_cluster', 'rds_proxy', ...INFRA_PLACEMENT_ENRICHMENT]);
 const FLOW_LOCK = 0x746f706f;   // 'topo' — flow rebuilds serialize on this key
 const INFRA_LOCK = 0x696e6672;  // 'infr' — infra rebuilds use a DISTINCT key so the two can run concurrently
 const TRACE_LOCK = 0x74726163;  // 'trac' — trace rebuilds use a DISTINCT key (class='trace' layer)
@@ -56,6 +57,32 @@ function relFor(sk: FlowKind | undefined, tk: FlowKind | undefined): string {
 
 interface GNode { id: string; kind: string; label: string; meta?: Record<string, unknown> }
 interface GEdge { source: string; target: string; rel: string; confidence: string; meta?: object }
+
+/** Publication bound shared by every inventory class: past it nothing is published. */
+export const GRAPH_LIMITS = { nodes: 4000, edges: 8000, bytes: 8 * 1024 * 1024 } as const;
+const fitsLimits = (g: { nodes: unknown[]; edges: unknown[] }) => g.nodes.length <= GRAPH_LIMITS.nodes
+  && g.edges.length <= GRAPH_LIMITS.edges && Buffer.byteLength(JSON.stringify(g)) <= GRAPH_LIMITS.bytes;
+/** Optional infra families, dropped whole in this order when a graph would exceed the bound, so
+ *  context added on top of placement never withholds a graph that the placement alone fits. */
+export const INFRA_OPTIONAL_FAMILIES = ['sg_allows', 'vpc_structure', 'placement_enrichment'] as const;
+export function fitInfraGraph<N extends { id: string; kind: string }, E extends { source: string; target: string; rel: string }>(
+  graph: { nodes: N[]; edges: E[] }): { nodes: N[]; edges: E[]; omitted: string[] } {
+  let { nodes, edges } = graph;
+  const omitted: string[] = [];
+  const optionalKinds = new Set(INFRA_PLACEMENT_ENRICHMENT);
+  for (const family of INFRA_OPTIONAL_FAMILIES) {
+    if (fitsLimits({ nodes, edges })) break;
+    if (family === 'sg_allows') edges = edges.filter(e => e.rel !== INFRA_CONTEXT_RELATIONS.sgAllows);
+    else if (family === 'vpc_structure') edges = edges.filter(e => e.rel !== INFRA_CONTEXT_RELATIONS.vpc);
+    else {
+      const dropped = new Set(nodes.filter(n => optionalKinds.has(n.kind)).map(n => n.id));
+      nodes = nodes.filter(n => !dropped.has(n.id));
+      edges = edges.filter(e => !dropped.has(e.source) && !dropped.has(e.target));
+    }
+    omitted.push(family);
+  }
+  return { nodes, edges, omitted };
+}
 
 export interface GraphRebuildResult {
   nodes: number; edges: number; published: number; retained: number; skipped: number;
@@ -150,13 +177,15 @@ async function replaceGraph(client: PoolClient, cls: GraphClass, account: string
     [account, cls, runId, JSON.stringify(nodes.slice(offset, offset + 200).map(node =>
       ({ ...node, meta: redactInventorySecrets(node.meta) })))]);
   }
-  const trace = cls === 'trace'; // Inventory preserves existing edge metadata and schema compatibility.
+  // Trace and infra edges carry metadata (infra: SG-reference rule labels); flow keeps the
+  // existing edge metadata. The column ships with topology_graph_state, which every rebuild checks.
+  const withMeta = cls === 'trace' || cls === 'infra';
   for (let offset = 0; offset < edges.length; offset += 200) {
-    await client.query(`INSERT INTO topology_edges(account_id,source,target,rel,confidence,run_id,class${trace ? ',meta' : ''})
-      SELECT $1,e.source,e.target,e.rel,e.confidence,$3,$2${trace ? ",coalesce(e.meta,'{}'::jsonb)" : ''}
+    await client.query(`INSERT INTO topology_edges(account_id,source,target,rel,confidence,run_id,class${withMeta ? ',meta' : ''})
+      SELECT $1,e.source,e.target,e.rel,e.confidence,$3,$2${withMeta ? ",coalesce(e.meta,'{}'::jsonb)" : ''}
       FROM jsonb_to_recordset($4::jsonb) AS e(source text,target text,rel text,confidence text,meta jsonb)
       ON CONFLICT(account_id,source,target,rel,class) DO UPDATE SET confidence=EXCLUDED.confidence,
-        run_id=EXCLUDED.run_id,captured_at=now()${trace ? ',meta=EXCLUDED.meta' : ''}`,
+        run_id=EXCLUDED.run_id,captured_at=now()${withMeta ? ',meta=EXCLUDED.meta' : ''}`,
     [account, cls, runId, JSON.stringify(edges.slice(offset, offset + 200).map(edge =>
       ({ ...edge, meta: redactInventorySecrets(edge.meta) })))]);
   }
@@ -165,7 +194,7 @@ async function replaceGraph(client: PoolClient, cls: GraphClass, account: string
 }
 
 async function rebuildInventory(pool: Pool, cls: GraphClass, lock: number, runId: string,
-  types: string[], build: (rows: InventoryRow[], account: string, withheld: string[]) => { nodes: GNode[]; edges: GEdge[] },
+  types: string[], build: (rows: InventoryRow[], account: string, withheld: string[]) => { nodes: GNode[]; edges: GEdge[]; omitted?: string[] },
   enrichment: ReadonlySet<string> = new Set()): Promise<GraphRebuildResult> {
   const totals = emptyResult();
   if (cls === 'infra') { totals.selfInfraComplete = false; totals.selfInfraStatus = 'unattempted'; }
@@ -217,9 +246,14 @@ async function rebuildInventory(pool: Pool, cls: GraphClass, lock: number, runId
         // Withheld enrichment rows (stale/failed/partial ledgers) never feed ownership claims.
         const inputRows = withheldTypes.length
           ? snapshot.rows.filter(row => !withheldTypes.includes(row.resource_type)) : snapshot.rows;
-        const graph = attempt.publish ? build(inputRows, account, withheldTypes) : { nodes: [], edges: [] };
-        if (graph.nodes.length > 4000 || graph.edges.length > 8000
-          || Buffer.byteLength(JSON.stringify(graph)) > 8 * 1024 * 1024) {
+        const built = attempt.publish ? build(inputRows, account, withheldTypes) : { nodes: [], edges: [] };
+        const graph = { nodes: built.nodes, edges: built.edges };
+        if (built.omitted?.length) {
+          // Operator evidence only: the published placement graph is unchanged by this omission.
+          attempt.details = { ...attempt.details, optionalOmitted: built.omitted };
+          console.warn('[graph] optional families omitted to fit the publication bound', { class: cls, omitted: built.omitted });
+        }
+        if (!fitsLimits(graph)) {
           attempt.publish = false; attempt.status = 'partial';
           attempt.details = { ...attempt.details, retainedPrevious: true, graphTruncated: true };
           reason('graph_limit');
@@ -283,8 +317,9 @@ export async function rebuildInfraGraph(pool: Pool, runId: string = randomUUID()
       subnets: rows.filter(row => row.resource_type === 'subnet'),
       securityGroups: rows.filter(row => row.resource_type === 'security_group'),
     }, account);
-    return { nodes: graph.nodes, edges: graph.edges.map(edge => ({ source: edge.source, target: edge.target,
-      rel: edge.rel, confidence: 'observed' })) };
+    const fitted = fitInfraGraph(graph);
+    return { nodes: fitted.nodes, edges: fitted.edges.map(edge => ({ source: edge.source, target: edge.target,
+      rel: edge.rel, confidence: 'observed', ...(edge.meta ? { meta: edge.meta } : {}) })), omitted: fitted.omitted };
   }, INFRA_ENRICHMENT);
 }
 

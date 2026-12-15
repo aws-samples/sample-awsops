@@ -31,6 +31,7 @@ const RESOURCE = ['#EEF0F2', '#9AA6B2'] as const;
 
 const relLabel: Record<string, string> = {
   'infra:in_vpc': 'in vpc', 'infra:in_subnet': 'in subnet', 'infra:uses_sg': 'uses sg',
+  'infra:belongs_to_vpc': 'belongs to vpc', 'infra:sg_allows': 'sg allows',
 };
 
 export default function ResourceTopologyPage({ params }: { params: Promise<{ id: string }> }) {

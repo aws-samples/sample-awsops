@@ -30,7 +30,10 @@ describe('buildInfraGraph', () => {
     expect(g.nodes.find((n) => n.id === rid)?.kind).toBe('alb');
     expect(g.nodes.find((n) => n.id === 'vpc:vpc-1')?.label).toBe('mgmt-vpc');   // inventory name wins
     expect(g.nodes.find((n) => n.id === 'subnet:subnet-a')?.label).toBe('app-a');
-    expect(g.edges.map((e) => e.rel).sort()).toEqual(['infra:in_subnet', 'infra:in_vpc', 'infra:uses_sg']);
+    expect(g.edges.filter((e) => e.source === rid).map((e) => e.rel).sort()).toEqual(['infra:in_subnet', 'infra:in_vpc', 'infra:uses_sg']);
+    // The subnet's own VPC membership is a distinct structural rel, never a placement member.
+    expect(g.edges.filter((e) => e.source !== rid).map((e) => [e.source, e.rel, e.target]))
+      .toEqual([['subnet:subnet-a', 'infra:belongs_to_vpc', 'vpc:vpc-1']]);
     expect(g.edges.find((e) => e.rel === 'infra:uses_sg')?.target).toBe('sg:sg-1');
   });
 
@@ -181,5 +184,70 @@ describe('buildInfraGraph', () => {
     });
     expect(graph.nodes.find(n => n.id === infraNodeId('vpc', 'vpc-1', 'self', network.region))?.label).toBe('mgmt-vpc');
     expect(graph.nodes.find(n => n.id === infraNodeId('sg', 'sg-def', 'self', network.region))?.meta?.default).toBe(true);
+  });
+});
+
+describe('network context and nested placement', () => {
+  const A = '111111111111', R = 'ap-northeast-2';
+  const inv = (resource_type: string, resource_id: string, data: Record<string, unknown>) =>
+    ({ resource_type, resource_id, account_id: A, region: R, data });
+  const id = (kind: string, raw: string) => infraNodeId(kind, raw, A, R);
+  const vpcs = [inv('vpc', 'vpc-aaaaaaaa', {})];
+  const subnets = [inv('subnet', 'subnet-a', { vpc_id: 'vpc-aaaaaaaa' })];
+  const pair = (GroupId: string, UserId = A) => ({ GroupId, UserId });
+  const sg = (gid: string, ingress: unknown[] = [], egress: unknown[] = []) =>
+    inv('security_group', gid, { vpc_id: 'vpc-aaaaaaaa', owner_id: A, group_name: gid, ip_permissions: ingress, ip_permissions_egress: egress });
+
+  it('places OpenSearch VPC domains, MSK brokers and VPC endpoints from their synced shapes', () => {
+    const g = buildInfraGraph({ vpcs, subnets, securityGroups: [sg('sg-app')], resources: [
+      inv('opensearch', 'search', { vpc_options: { VPCId: 'vpc-aaaaaaaa', SubnetIds: ['subnet-a'], SecurityGroupIds: ['sg-app'] } }),
+      inv('msk', 'orders', { provisioned: { BrokerNodeGroupInfo: { ClientSubnets: ['subnet-a'], SecurityGroups: ['sg-app'] } } }),
+      inv('vpc_endpoint', 'vpce-0123456789abcdef0', { vpc_id: 'vpc-aaaaaaaa', subnet_ids: ['subnet-a'] }),
+      // A public OpenSearch domain has no VPC options: nothing to place.
+      inv('opensearch', 'public-search', { vpc_options: null }),
+    ] });
+    const out = (raw: string, kind: string) => g.edges.filter((e) => e.source === id(kind, raw)).map((e) => [e.rel, e.target]).sort();
+    expect(out('search', 'opensearch')).toEqual([['infra:in_subnet', id('subnet', 'subnet-a')], ['infra:in_vpc', id('vpc', 'vpc-aaaaaaaa')], ['infra:uses_sg', id('sg', 'sg-app')]]);
+    expect(out('orders', 'msk')).toEqual([['infra:in_subnet', id('subnet', 'subnet-a')], ['infra:uses_sg', id('sg', 'sg-app')]]);
+    expect(out('vpce-0123456789abcdef0', 'vpc_endpoint')).toEqual([['infra:in_subnet', id('subnet', 'subnet-a')], ['infra:in_vpc', id('vpc', 'vpc-aaaaaaaa')]]);
+    expect(g.nodes.some((n) => n.meta?.resourceId === 'public-search')).toBe(false);
+  });
+
+  it('draws one SG reference edge per allowed direction from ingress and mirrored egress rules', () => {
+    const g = buildInfraGraph({ vpcs, subnets, resources: [], securityGroups: [
+      sg('sg-app', [], [{ IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432, UserIdGroupPairs: [pair('sg-db')] }]),
+      sg('sg-db', [
+        { IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432, UserIdGroupPairs: [pair('sg-app')] },
+        { IpProtocol: '-1', UserIdGroupPairs: [pair('sg-app')] },
+        // Self references, cross-account peers and groups outside this input draw nothing.
+        { IpProtocol: 'tcp', FromPort: 1, ToPort: 65535, UserIdGroupPairs: [pair('sg-db'), pair('sg-peer', '999999999999'), pair('sg-unknown')] },
+      ]),
+    ] });
+    const allows = g.edges.filter((e) => e.rel === 'infra:sg_allows');
+    expect(allows).toEqual([{ id: `infra:sg_allows:${id('sg', 'sg-app')}->${id('sg', 'sg-db')}`, source: id('sg', 'sg-app'),
+      target: id('sg', 'sg-db'), rel: 'infra:sg_allows', meta: { via: ['egress', 'ingress'], rules: ['all', 'tcp:5432'] } }]);
+    expect(g.nodes.some((n) => n.id === id('sg', 'sg-unknown') || n.id === id('sg', 'sg-peer'))).toBe(false);
+  });
+
+  it('bounds the rule labels kept on one SG reference edge', () => {
+    const rules = Array.from({ length: 20 }, (_, i) => ({ IpProtocol: 'tcp', FromPort: 1000 + i, ToPort: 1000 + i, UserIdGroupPairs: [pair('sg-app')] }));
+    const g = buildInfraGraph({ vpcs, subnets, resources: [], securityGroups: [sg('sg-app'), sg('sg-db', rules)] });
+    const meta = g.edges.find((e) => e.rel === 'infra:sg_allows')!.meta as { rules: string[]; rulesOmitted: number };
+    expect(meta.rules).toHaveLength(16);
+    expect(meta.rulesOmitted).toBe(4);
+  });
+
+  it('connects an SG-only resource and a subnet to their VPC through structural edges', () => {
+    const g = buildInfraGraph({ vpcs, subnets, securityGroups: [sg('sg-app')], resources: [
+      inv('elasticache', 'cache-1', { security_groups: [{ SecurityGroupId: 'sg-app', Status: 'active' }] })] });
+    const out = new Map<string, string[]>();
+    for (const e of g.edges) out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
+    const seen = new Set([id('elasticache', 'cache-1')]); const stack = [...seen];
+    while (stack.length) for (const t of out.get(stack.pop()!) ?? []) if (!seen.has(t)) { seen.add(t); stack.push(t); }
+    expect(seen.has(id('vpc', 'vpc-aaaaaaaa'))).toBe(true);
+    expect(g.edges.filter((e) => e.rel === 'infra:belongs_to_vpc').map((e) => e.source).sort())
+      .toEqual([id('sg', 'sg-app'), id('subnet', 'subnet-a')]);
+    // Structural edges never count as VPC placement members.
+    expect(g.edges.filter((e) => e.rel === 'infra:in_vpc')).toEqual([]);
   });
 });

@@ -202,6 +202,29 @@ class TestFetchLiveTopology:
         assert "sg_rules" not in c["data"].get("sg", {})
         assert "peer_sg_ids" not in c["data"].get("sg", {})
 
+    def test_structural_and_sg_reference_rels_never_change_the_placement(self):
+        """The infra graph's structural (`infra:belongs_to_vpc`) and SG-reference (`infra:sg_allows`)
+        relations are not placement: a candidate's vpc/subnet/sg ids come only from its own
+        `in_vpc`/`in_subnet`/`uses_sg` edges."""
+        conn = FakeConn(
+            node_rows_by_ref={
+                "eni-src": [("ec2:i-src", "ec2")],
+                "eni-dst": [("ec2:i-dst", "ec2")],
+            },
+            edge_rows_by_node={
+                "ec2:i-src": [("infra:in_vpc", "vpc-1"), ("infra:in_subnet", "subnet-1"),
+                              ("infra:uses_sg", "sg-src"), ("infra:belongs_to_vpc", "vpc-other"),
+                              ("infra:sg_allows", "sg-other")],
+                "ec2:i-dst": [("infra:in_vpc", "vpc-1"), ("infra:in_subnet", "subnet-2"),
+                              ("infra:uses_sg", "sg-dst")],
+            },
+        )
+        resolved = np.resolve_identities(_definition(dest_kind="aws_resource"))
+        placement = np.fetch_live_topology(resolved, conn)["candidates"][0]["data"]["placement"]
+        assert placement["source"]["vpc"] == "vpc-1"
+        assert placement["source"]["sg_ids"] == ["sg-src"]
+        assert placement["same_vpc"] is True
+
     def test_ambiguous_node_match_degrades_to_hypothesis_not_a_guess(self):
         """More than one cached node matches the same ref -> _find_infra_node refuses to pick one;
         discovery must degrade to `hypothesis`, never silently resolve to an arbitrary match."""

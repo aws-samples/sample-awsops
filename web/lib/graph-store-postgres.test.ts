@@ -9,7 +9,7 @@ import { publishServiceTopology } from './service-topology/store';
 import { rebuildServiceTopology } from './service-topology/read-published';
 import { rebuildGraph, rebuildInfraGraph, rebuildTraceGraph } from './graph-store';
 import * as graphStore from './graph-store';
-import { inventorySnapshot, inventoryAccounts, recordUnattempted, INFRA_TYPES } from './graph-inventory';
+import { inventorySnapshot, inventoryAccounts, recordUnattempted, INFRA_TYPES, INFRA_PLACEMENT_ENRICHMENT } from './graph-inventory';
 import { HOST_ONLY_TREND_TYPES } from './trend-utils';
 import { readGraphState, writeGraphState } from './graph-state';
 import { servicePublicationTransaction, graphTransaction, graphReadTransaction, GraphReadBusy, GraphReadDeadline } from './graph-transaction';
@@ -910,6 +910,23 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
     expect(snapshot.rows[0].data).toEqual({ name: 'fixture' });
     expect((await build('infra')).published).toBe(1);
   });
+  it('never withholds the infra graph for a failed optional placement source and places it once collected', async () => {
+    await seed('infra');
+    await pool.query(`INSERT INTO inventory_resources(resource_type, resource_id, data, captured_at)
+      VALUES ('opensearch','search',$1::jsonb,$2)`, [JSON.stringify({ domain_name: 'search', vpc_options: { VPCId: 'one' } }), recent]);
+    await pool.query("UPDATE inventory_sync_runs SET status='failed' WHERE resource_type='opensearch'");
+    await hostParticipation();
+    expect((await build('infra')).published).toBe(1);
+    const kinds = async () => (await pool.query("SELECT kind FROM topology_nodes WHERE account_id='self' AND class='infra'")).rows.map(r => r.kind);
+    expect(await kinds()).not.toContain('opensearch');
+    await pool.query("UPDATE inventory_sync_runs SET status='succeeded', row_count=1 WHERE resource_type='opensearch'");
+    await hostParticipation();
+    expect((await build('infra')).published).toBe(1);
+    expect(await kinds()).toContain('opensearch');
+    const placed = await pool.query(`SELECT target FROM topology_edges WHERE account_id='self' AND class='infra'
+      AND rel='infra:in_vpc' AND source LIKE 'opensearch:%'`);
+    expect(placed.rows.map(r => r.target)).toEqual([expect.stringMatching(/^vpc:/)]);
+  });
   it('projects unused flow fields before byte limits while preserving its real graph inputs', async () => {
     await seed('flow');
     await pool.query(`UPDATE inventory_resources SET data=data || jsonb_build_object(
@@ -1129,8 +1146,10 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
     const nodes = (await pool.query("SELECT * FROM topology_nodes WHERE account_id='self' AND class='infra' ORDER BY id")).rows;
     expect(nodes.map(node => node.id)).toEqual(['subnet:subnet-lost', 'vpc:vpc-kept']);
     expect(previous).toMatchObject({ status: 'ok', stale: false, retainedPrevious: false });
-    // Enrichment sources (rds_cluster, rds_proxy) are evaluated separately, never published sources.
-    expect(previous.publishedSources).toHaveLength(INFRA_TYPES.filter(type => !['rds_cluster', 'rds_proxy'].includes(type)).length);
+    // Enrichment sources (rds_cluster, rds_proxy and the nested-placement types) are evaluated
+    // separately, never published sources.
+    const enrichment = ['rds_cluster', 'rds_proxy', ...INFRA_PLACEMENT_ENRICHMENT];
+    expect(previous.publishedSources).toHaveLength(INFRA_TYPES.filter(type => !enrichment.includes(type)).length);
 
     await pool.query(`DELETE FROM inventory_resources WHERE resource_type='subnet';
       DELETE FROM inventory_sync_runs WHERE resource_type='subnet';`);

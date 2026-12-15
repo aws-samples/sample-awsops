@@ -7,7 +7,7 @@ import {
   inventoryAttempt,
   inventoryCounts,
   inventorySnapshot,
-  INFRA_TYPES,
+  INFRA_BASE_TYPES,
 } from '../graph-inventory-read';
 import { inventorySourcesStale, readGraphState } from '../graph-state';
 import { FLOW_ENRICHMENT, FLOW_INPUT_KEY } from '../flow-inventory-types';
@@ -16,7 +16,9 @@ import { boundPublication } from './publication-limit';
 import { projectPublished, type GraphRow, type GraphLink } from './published';
 import type { Manifest } from './snapshot';
 
-const types = [...new Set([...Object.keys(FLOW_INPUT_KEY), ...INFRA_TYPES, 'ecs_service'])].sort();
+// The infra class's optional placement enrichment (OpenSearch, MSK) is not a required source here.
+export const SERVICE_INVENTORY_TYPES = [...new Set([...Object.keys(FLOW_INPUT_KEY), ...INFRA_BASE_TYPES, 'ecs_service'])].sort();
+const types = SERVICE_INVENTORY_TYPES;
 const classes = ['flow', 'infra', 'trace'] as const;
 const iso = (v: unknown): string | null => {
   const value = v instanceof Date ? v.valueOf() : typeof v === 'string' ? Date.parse(v) : NaN;
