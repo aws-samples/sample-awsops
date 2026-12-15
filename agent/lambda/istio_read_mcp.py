@@ -23,7 +23,7 @@ import ssl
 import tempfile
 from urllib.request import Request, urlopen
 
-from cross_account import get_client, get_role_arn, resolve_tool_name
+from cross_account import get_client, get_role_arn, resolve_region, resolve_tool_name
 
 # DNS-1123 label (k8s namespace name): lowercase alphanumerics + hyphens, <=63 chars.
 _NS_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -132,7 +132,10 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop("target_account_id", None) if isinstance(args, dict) else None
     role_arn = get_role_arn(target_account_id) if target_account_id else None
-    region = args.get("region", "ap-northeast-2") if isinstance(args, dict) else "ap-northeast-2"
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return {"statusCode": 400, "body": json.dumps({"error": str(e)})}
 
     if tool_name not in _CRDS and tool_name != "mesh_overview":
         return {"statusCode": 400, "body": json.dumps({"error": "Unknown tool: " + str(tool_name)})}

@@ -8,7 +8,8 @@ Asserts the invariants for scripts/v2/agentcore/catalog.py:
   - every schema node uses only the keys AgentCore Gateway's SchemaDefinition accepts
     (type/description/properties/required/items) — other JSON Schema keywords fail provisioning
     or are stripped and reported as drift on every run;
-  - NO tool carries `target_account_id` (provision.py injects it);
+  - NO tool carries `target_account_id` or `region` (provision.py injects both; `region` only on
+    the tools listed in REGION_AWARE_TOOLS);
   - (ADR-017) every MCP_SERVER_TARGETS `gateway` is a known GATEWAYS short-key, `preset_key` is
     unique, and `auth.mode` is one of "api_key"/"none" with the fields that mode requires;
   - prints `OK` + the sorted set of lambda_keys (for cross-checking ai.tf agent_lambdas).
@@ -77,6 +78,8 @@ for target_name, entry in TARGETS.items():
             continue
         if "target_account_id" in props:
             errors.append(f"{target_name}/{name}: must NOT carry target_account_id (provision.py injects it)")
+        if "region" in props:
+            errors.append(f"{target_name}/{name}: must NOT carry region (provision.py injects it from REGION_AWARE_TOOLS)")
 
 # lambda_keys must be unique across targets
 seen = set()

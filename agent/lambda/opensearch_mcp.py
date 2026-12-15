@@ -15,9 +15,8 @@ from urllib.parse import urlparse
 
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
-from cross_account import get_client, get_credentials, get_role_arn, resolve_tool_name
+from cross_account import get_client, get_credentials, get_role_arn, resolve_region, resolve_tool_name
 
-REGION_DEFAULT = "ap-northeast-2"
 DEFAULT_SIZE = 20
 MAX_SIZE = 50
 HTTP_TIMEOUT = 12
@@ -164,7 +163,10 @@ def lambda_handler(event, context):
     if not isinstance(args, dict):
         args = {}
     target_account_id = args.pop("target_account_id", None)
-    region = args.get("region", REGION_DEFAULT)
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return err(str(e))
     fn = _TOOLS.get(t)
     if fn is None:
         return err(f"unknown tool: {t}")

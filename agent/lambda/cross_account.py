@@ -4,6 +4,7 @@ Uses STS AssumeRole with 50-minute TTL credential caching.
 크로스 어카운트 자격증명 헬퍼. STS AssumeRole + 50분 캐싱.
 """
 import boto3
+import datetime
 import os
 import time
 import re
@@ -174,3 +175,102 @@ def cap_list(items, limit, more_pages=False):
     if more_pages:
         meta["more_pages"] = True
     return kept, meta
+
+
+_REGION_PATTERN = re.compile(r'[a-z]{2}(-[a-z]+)+-\d+')
+_LEGACY_HOME_REGION = 'ap-northeast-2'
+
+
+def resolve_region(args, default=None):
+    """The AWS region a tool call targets, validated; never a silent fallback.
+
+    A missing ``region`` key (or non-dict ``args``) returns ``default``, else env ``AWS_REGION``
+    (the deployment home region, which Lambda always sets), else the legacy home region. A present
+    ``region`` must be a string in AWS region-code form, else ``ValueError("invalid_region")``.
+    When env ``AWSOPS_ALLOWED_REGIONS`` (comma list) is set, a requested region outside it raises
+    ``ValueError("region_not_allowed")``. Callers turn either error into a 400.
+    """
+    home = default or os.environ.get('AWS_REGION') or _LEGACY_HOME_REGION
+    if not isinstance(args, dict) or 'region' not in args:
+        return home
+    region = args['region']
+    if not isinstance(region, str) or not _REGION_PATTERN.fullmatch(region):
+        raise ValueError('invalid_region')
+    allowed = {r.strip() for r in os.environ.get('AWSOPS_ALLOWED_REGIONS', '').split(',') if r.strip()}
+    if allowed and region not in allowed:
+        raise ValueError('region_not_allowed')
+    return region
+
+
+_ACCESS_DENIED_CODES = {'AccessDenied', 'AccessDeniedException', 'UnauthorizedOperation',
+                        'UnrecognizedClientException', 'AuthFailure'}
+
+
+def unassessed_reason(exc):
+    """Fixed reason code for a scope (region, cluster, ...) a tool could not finish.
+
+    Only the error *code* is inspected, never the message, so no provider detail leaks into a
+    tool response. Returns ``access_denied``, ``opt_in_required`` or ``error``.
+    """
+    code = ''
+    response = getattr(exc, 'response', None)
+    if isinstance(response, dict):
+        code = str((response.get('Error') or {}).get('Code') or '')
+    if code in _ACCESS_DENIED_CODES:
+        return 'access_denied'
+    if code == 'OptInRequired':
+        return 'opt_in_required'
+    return 'error'
+
+
+def scan_deadline(context, reserve_ms=8000, fallback_ms=45000):
+    """``time.monotonic()`` value after which a multi-scope scan must stop starting new work.
+
+    Uses the Lambda context's remaining time minus ``reserve_ms`` (room to serialize the answer);
+    without a usable context (direct invoke, tests) the budget is ``fallback_ms``.
+    """
+    budget_ms = fallback_ms
+    remaining = getattr(context, 'get_remaining_time_in_millis', None)
+    if callable(remaining):
+        try:
+            budget_ms = float(remaining()) - reserve_ms
+        except (TypeError, ValueError):
+            budget_ms = fallback_ms
+    return time.monotonic() + budget_ms / 1000.0
+
+
+ALARM_CLASSES = ('actionable', 'autoscaling_scale_in', 'missing_data_breaching', 'stale_30d')
+_STALE_ALARM_AGE = datetime.timedelta(days=30)
+
+
+def _aware(ts):
+    if isinstance(ts, str):
+        try:
+            ts = datetime.datetime.fromisoformat(ts.replace('Z', '+00:00'))
+        except ValueError:
+            return None
+    if not isinstance(ts, datetime.datetime):
+        return None
+    return ts if ts.tzinfo else ts.replace(tzinfo=datetime.timezone.utc)
+
+
+def classify_alarm(alarm, now):
+    """Server-side triage label for an ALARM-state alarm; the first matching rule wins.
+
+    - ``autoscaling_scale_in``: a target-tracking scale-in alarm (``TargetTracking-...-AlarmLow-...``),
+      which sits in ALARM whenever load is low; it is not an incident.
+    - ``missing_data_breaching``: ``TreatMissingData=breaching`` and the state reason says no
+      datapoints arrived, so the alarm fires on absent data rather than on a measured breach.
+    - ``stale_30d``: in ALARM for more than 30 days (``StateUpdatedTimestamp``).
+    - ``actionable``: everything else, including alarms without a timestamp or reason.
+    """
+    name = str(alarm.get('AlarmName') or '')
+    if name.startswith('TargetTracking-') and '-AlarmLow-' in name:
+        return 'autoscaling_scale_in'
+    reason = str(alarm.get('StateReason') or '').lower()
+    if alarm.get('TreatMissingData') == 'breaching' and 'no datapoints' in reason:
+        return 'missing_data_breaching'
+    updated, current = _aware(alarm.get('StateUpdatedTimestamp')), _aware(now)
+    if updated and current and current - updated > _STALE_ALARM_AGE:
+        return 'stale_30d'
+    return 'actionable'

@@ -6,7 +6,15 @@ import json
 import math
 import time
 from datetime import datetime, timedelta, timezone
-from cross_account import cap_list, get_client, get_role_arn, resolve_tool_name
+from cross_account import (ALARM_CLASSES, cap_list, classify_alarm, get_client, get_role_arn,
+                           resolve_region, resolve_tool_name)
+
+ALARM_LIMIT = 50        # alarms listed by get_active_alarms (counts and total cover all of them)
+ALARM_MAX_PAGES = 50    # describe_alarms pages read (PageSize 100, the API maximum); beyond it total is a lower bound
+
+
+def _utcnow():
+    return datetime.now(timezone.utc)
 
 
 METRIC_STATISTICS = {"Average", "Minimum", "Maximum", "Sum", "SampleCount", "p50", "p90", "p95", "p99"}
@@ -83,7 +91,10 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop('target_account_id', None)
     role_arn = get_role_arn(target_account_id) if target_account_id else None
-    region = args.get("region", "ap-northeast-2")
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return err(str(e))
 
     # Auto-detect tool from parameters if not specified / tool_name 미지정 시 파라미터로 도구 자동 감지
     if not t:
@@ -179,26 +190,36 @@ def lambda_handler(event, context):
         # ========== Alarms / 알람 ==========
         # Get all currently active (ALARM state) alarms / 현재 활성(ALARM 상태) 알람 전체 조회
         elif t == "get_active_alarms":
-            # Describe alarms in ALARM state / ALARM 상태의 알람 조회
+            # Describe alarms in ALARM state across every page / 모든 페이지의 ALARM 상태 알람 조회
             # AlarmTypes: without it only metric alarms come back, so composite-only incidents read as none.
-            resp = cw.describe_alarms(StateValue="ALARM", AlarmTypes=["CompositeAlarm", "MetricAlarm"])
-            firing = ([dict(a, _type="metric") for a in resp.get("MetricAlarms", [])]
-                      + [dict(a, _type="composite") for a in resp.get("CompositeAlarms", [])])
-            composite = [a for a in firing if a["_type"] == "composite"]
-            metric = [a for a in firing if a["_type"] == "metric"]
-            # Composite alarms first; metric alarms fill the remaining slots (within this one API page).
-            kept = composite[:20]
-            kept += metric[:20 - len(kept)]
-            # Metadata reflects what was shown.
-            _, meta = cap_list(firing, len(kept), bool(resp.get("NextToken")))
-            alarms = [{"name": a["AlarmName"], "type": a["_type"], "metric": a.get("MetricName", ""),
+            firing, more_pages = [], False
+            pages = cw.get_paginator("describe_alarms").paginate(
+                StateValue="ALARM", AlarmTypes=["CompositeAlarm", "MetricAlarm"],
+                PaginationConfig={"PageSize": 100})
+            for number, page in enumerate(pages):
+                if number >= ALARM_MAX_PAGES:
+                    more_pages = True
+                    break
+                firing += [dict(a, _type="metric") for a in page.get("MetricAlarms", [])]
+                firing += [dict(a, _type="composite") for a in page.get("CompositeAlarms", [])]
+            now = _utcnow()
+            counts = dict.fromkeys(ALARM_CLASSES, 0)
+            for a in firing:
+                a["_class"] = classify_alarm(a, now)
+                counts[a["_class"]] += 1
+            # Actionable alarms first, composite first within each class (a stable sort keeps the
+            # API order otherwise), so a flood of scale-in or stale alarms cannot crowd them out.
+            ordered = sorted(firing, key=lambda a: (a["_class"] != "actionable", a["_type"] != "composite"))
+            kept, meta = cap_list(ordered, ALARM_LIMIT, more_pages)
+            alarms = [{"name": a["AlarmName"], "type": a["_type"], "classification": a["_class"],
+                "metric": a.get("MetricName", ""),
                 "namespace": a.get("Namespace", ""), "state": a["StateValue"],
                 "reason": a.get("StateReason", "")[:150],
                 "threshold": a.get("Threshold"), "comparison": a.get("ComparisonOperator", ""),
                 "rule": (a.get("AlarmRule") or "")[:200] if a["_type"] == "composite" else None,
                 "updatedAt": str(a.get("StateUpdatedTimestamp", ""))}
                 for a in kept]
-            return ok({**meta, "region": region, "activeAlarms": alarms, "count": len(alarms)})
+            return ok({**meta, "region": region, "counts": counts, "activeAlarms": alarms, "count": len(alarms)})
 
         # Get alarm state change history / 알람 상태 변경 이력 조회
         elif t == "get_alarm_history":

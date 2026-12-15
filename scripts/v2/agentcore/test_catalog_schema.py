@@ -31,3 +31,41 @@ def test_every_schema_node_uses_only_gateway_keys():
 def test_catalog_check_passes():
     result = subprocess.run([sys.executable, "catalog_check.py"], cwd=HERE, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+import provision  # noqa: E402
+
+REGION_PROP = "region"
+
+
+def test_region_property_only_on_region_aware_tools():
+    for name, spec in catalog.TARGETS.items():
+        aware = catalog.REGION_AWARE_TOOLS.get(spec["lambda_key"], frozenset())
+        for tool in provision._inject_scope(spec["lambda_key"], spec["tools"]):
+            props = tool["inputSchema"]["properties"]
+            assert "target_account_id" in props, (name, tool["name"])
+            assert (REGION_PROP in props) == (tool["name"] in aware), (name, tool["name"])
+            if REGION_PROP in props:
+                assert props[REGION_PROP]["type"] == "string"
+                assert REGION_PROP not in tool["inputSchema"].get("required", [])
+
+
+def test_region_aware_tools_exist_in_catalog():
+    names = {s["lambda_key"]: {t["name"] for t in s["tools"]} for s in catalog.TARGETS.values()}
+    for key, tools in catalog.REGION_AWARE_TOOLS.items():
+        assert isinstance(tools, frozenset) and tools, key
+        assert key in names, key
+        assert tools <= names[key], (key, sorted(tools - names[key]))
+
+
+def test_inject_scope_never_mutates_the_shared_catalog():
+    spec = catalog.TARGETS["cloudwatch-mcp-target"]
+    before = repr(spec["tools"])
+    provision._inject_scope(spec["lambda_key"], spec["tools"])
+    assert repr(spec["tools"]) == before
+
+
+def test_region_property_is_schema_drift():
+    spec = catalog.TARGETS["cloudwatch-mcp-target"]
+    assert (provision.tool_fingerprint(provision._inject_account(spec["tools"]))
+            != provision.tool_fingerprint(provision._inject_scope(spec["lambda_key"], spec["tools"])))

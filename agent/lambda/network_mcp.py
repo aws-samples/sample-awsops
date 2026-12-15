@@ -8,7 +8,7 @@ AWS 네트워크 MCP Lambda - VPC, TGW, VPN, ENI, Network Firewall, Flow Logs
 import json
 import time
 from botocore.exceptions import BotoCoreError, ClientError
-from cross_account import cap_list, get_client, get_role_arn, resolve_tool_name
+from cross_account import cap_list, get_client, get_role_arn, resolve_region, resolve_tool_name
 
 _ENI_ERROR_CODES = frozenset((
     "InvalidNetworkInterfaceID.NotFound", "InvalidNetworkInterfaceID.Malformed",
@@ -273,7 +273,10 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop('target_account_id', None)
     role_arn = get_role_arn(target_account_id) if target_account_id else None
-    region = args.get("region", "ap-northeast-2")
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return err(str(e))
 
     # Auto-detect tool from parameters if tool_name not provided / tool_name이 없으면 파라미터로 도구를 자동 감지
     if not t:

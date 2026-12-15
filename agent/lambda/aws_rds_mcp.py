@@ -5,7 +5,7 @@ AWS RDS MCP 람다 - MySQL/PostgreSQL 인스턴스 관리, RDS Data API를 통�
 import json
 import logging
 import os
-from cross_account import cap_list, get_client, get_role_arn, resolve_tool_name
+from cross_account import cap_list, get_client, get_role_arn, resolve_region, resolve_tool_name
 from sql_readonly_guard import assert_read_only
 
 logger = logging.getLogger(__name__)
@@ -19,7 +19,6 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop('target_account_id', None)
     role_arn = get_role_arn(target_account_id) if target_account_id else None
-    region = args.get("region", "ap-northeast-2")
 
     # Auto-detect tool from parameters if not specified / tool_name 미지정 시 파라미터로 도구 자동 감지
     if not t:
@@ -28,6 +27,13 @@ def lambda_handler(event, context):
         elif "db_cluster_identifier" in params: t = "describe_db_cluster"
         else: t = "list_db_instances"
         args = params
+
+    # execute_sql reads only the foundation Aurora cluster, which lives in the deployment region:
+    # it keeps the home region and ignores any region argument (it is not advertised there).
+    try:
+        region = resolve_region({}) if t == "execute_sql" else resolve_region(args)
+    except ValueError as e:
+        return err(str(e))
 
     # PR #197 review MAJOR (L2, 2 models): this check must come BEFORE the RDS client is built.
     # get_client() assumes the target role eagerly, so for a genuinely foreign target_account_id whose

@@ -3,7 +3,7 @@ AWS DynamoDB MCP Lambda - table management, query, scan, data modeling
 AWS DynamoDB MCP 람다 - 테이블 관리, 쿼리, 스캔, 데이터 모델링
 """
 import json
-from cross_account import cap_list, get_client, get_resource, get_role_arn, resolve_tool_name
+from cross_account import cap_list, get_client, get_resource, get_role_arn, resolve_region, resolve_tool_name
 
 
 def lambda_handler(event, context):
@@ -13,7 +13,10 @@ def lambda_handler(event, context):
     args = params.get("arguments", params)
     target_account_id = args.pop('target_account_id', None)
     role_arn = get_role_arn(target_account_id) if target_account_id else None
-    region = args.get("region", "ap-northeast-2")
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return err(str(e))
 
     # Auto-detect tool from parameters if not specified / tool_name 미지정 시 파라미터로 도구 자동 감지
     if not t:

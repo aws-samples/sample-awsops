@@ -16,7 +16,7 @@ definitive, packet-level verdict.
 import ipaddress
 import json
 
-from cross_account import get_client, get_role_arn, resolve_tool_name
+from cross_account import get_client, get_role_arn, resolve_region, resolve_tool_name
 
 _NUM = {"tcp": "6", "udp": "17", "icmp": "1"}
 _EPHEMERAL = 49152  # one representative port in the 1024-65535 ephemeral range; the stateless NACL
@@ -248,7 +248,10 @@ def lambda_handler(event, context):
     except (TypeError, ValueError):
         return {"statusCode": 400, "body": json.dumps({"error": f"port must be an integer, got {args.get('port')!r}"})}
     proto = str(args.get("protocol", "tcp")).lower()
-    region = args.get("region", "ap-northeast-2")
+    try:
+        region = resolve_region(args)
+    except ValueError as e:
+        return {"statusCode": 400, "body": json.dumps({"error": str(e)})}
 
     ec2 = get_client("ec2", region, role_arn)
     try:

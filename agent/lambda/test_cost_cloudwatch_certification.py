@@ -44,10 +44,22 @@ def _cw(tool, args, resp_name, resp):
         return json.loads(cw_mcp.lambda_handler({"tool_name": tool, "arguments": args}, None)["body"]), client
 
 
+def _alarms(*pages):
+    """get_active_alarms reads every describe_alarms page through the paginator."""
+    client = mock.Mock()
+    client.get_paginator.return_value.paginate.return_value = [
+        {"MetricAlarms": metric, "CompositeAlarms": composite} for metric, composite in pages]
+    with mock.patch.object(cw_mcp, "get_client", return_value=client):
+        body = cw_mcp.lambda_handler({"tool_name": "get_active_alarms", "arguments": {}}, None)["body"]
+    return json.loads(body), client
+
+
 def test_active_alarms_include_composite_alarms():
-    body, client = _cw("get_active_alarms", {}, "describe_alarms", {
-        "MetricAlarms": [], "CompositeAlarms": [{"AlarmName": "svc-down", "StateValue": "ALARM", "AlarmRule": "ALARM(a)"}]})
-    assert client.describe_alarms.call_args.kwargs["AlarmTypes"] == ["CompositeAlarm", "MetricAlarm"]
+    body, client = _alarms(([], [{"AlarmName": "svc-down", "StateValue": "ALARM", "AlarmRule": "ALARM(a)"}]))
+    client.get_paginator.assert_called_once_with("describe_alarms")
+    kwargs = client.get_paginator.return_value.paginate.call_args.kwargs
+    assert kwargs["AlarmTypes"] == ["CompositeAlarm", "MetricAlarm"] and kwargs["StateValue"] == "ALARM"
+    assert kwargs["PaginationConfig"] == {"PageSize": 100}
     assert body["count"] == 1 and body["activeAlarms"][0]["type"] == "composite"
 
 
@@ -100,25 +112,25 @@ def test_complete_cost_read_is_certified_without_a_cut_flag():
 
 
 def test_alarm_flood_cannot_crowd_out_composite_alarms():
-    metric = [{"AlarmName": f"m{i}", "StateValue": "ALARM"} for i in range(30)]
+    metric = [{"AlarmName": f"m{i}", "StateValue": "ALARM"} for i in range(60)]
     composite = [{"AlarmName": f"c{i}", "StateValue": "ALARM", "AlarmRule": "ALARM(x)"} for i in range(3)]
-    body, _ = _cw("get_active_alarms", {}, "describe_alarms", {"MetricAlarms": metric, "CompositeAlarms": composite})
+    body, _ = _alarms((metric, composite))
     types = [a["type"] for a in body["activeAlarms"]]
-    assert types.count("composite") == 3 and len(types) == 20
-    assert body["truncated"] is True and body["total"] == 33 and body["returned"] == 20
+    assert types.count("composite") == 3 and len(types) == 50
+    assert body["truncated"] is True and body["total"] == 63 and body["returned"] == 50
 
 
 def test_composite_alarms_use_free_metric_slots():
     composite = [{"AlarmName": f"c{i}", "StateValue": "ALARM", "AlarmRule": "ALARM(x)"} for i in range(15)]
-    body, _ = _cw("get_active_alarms", {}, "describe_alarms", {"MetricAlarms": [], "CompositeAlarms": composite})
+    body, _ = _alarms(([], composite))
     assert body["returned"] == 15 and body["total"] == 15 and body["truncated"] is False
 
 
 def test_dropped_composite_alarms_are_never_reported_complete():
-    composite = [{"AlarmName": f"c{i}", "StateValue": "ALARM", "AlarmRule": "ALARM(x)"} for i in range(25)]
+    composite = [{"AlarmName": f"c{i}", "StateValue": "ALARM", "AlarmRule": "ALARM(x)"} for i in range(55)]
     metric = [{"AlarmName": "m0", "StateValue": "ALARM"}]
-    body, _ = _cw("get_active_alarms", {}, "describe_alarms", {"MetricAlarms": metric, "CompositeAlarms": composite})
-    assert body["returned"] == 20 and body["total"] == 26 and body["truncated"] is True
+    body, _ = _alarms((metric, composite))
+    assert body["returned"] == 50 and body["total"] == 56 and body["truncated"] is True
     assert {a["type"] for a in body["activeAlarms"]} == {"composite"}
 
 
