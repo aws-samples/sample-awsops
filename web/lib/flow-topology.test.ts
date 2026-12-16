@@ -1104,3 +1104,33 @@ describe('buildFlowGraph — chain hops that used to drop silently', () => {
     } finally { find.mockRestore(); }
   });
 });
+
+describe('buildFlowGraph — API Gateway routes as structured route data', () => {
+  const api = { resource_id: 'a1', region: 'ap-northeast-2', name: 'shop-api', protocol_type: 'HTTP' };
+  const fn = (name: string) => `arn:aws:lambda:ap-northeast-2:1:function:${name}`;
+  const lambda = ['users', 'orders', 'spare'].map((n) => ({ resource_id: n, region: 'ap-northeast-2', arn: fn(n) }));
+  const ig = (id: string, uri: string, extra: Record<string, unknown> = {}) =>
+    ({ resource_id: id, api_id: 'a1', integration_type: 'AWS_PROXY', integration_uri: uri, ...extra });
+  const route = (id: string, key: string, target: string) => ({ api_id: 'a1', route_id: id, route_key: key, target });
+  const integrations = [ig('i1', fn('users')), ig('i2', fn('orders')), ig('i3', `${fn('users')}:live`), ig('i4', fn('spare')),
+    ig('i5', 'https://legacy.example.com/v1', { integration_type: 'HTTP_PROXY' })];
+  const routes = [route('r1', 'GET /users', 'integrations/i1'), route('r2', 'GET /orders', 'integrations/i2'),
+    route('r3', 'POST /users', 'integrations/i3'), route('r4', 'ANY /legacy/{proxy+}', 'integrations/i5'),
+    route('r5', 'GET /mock', '')];
+  const edgeTo = (g: ReturnType<typeof buildFlowGraph>, name: string) => g.edges.find((e) => e.id === `apigw:a1->lambda:${fn(name)}`);
+
+  it("puts each integration's route keys on its edge, merged when two integrations share a backend", () => {
+    const g = buildFlowGraph({ apigatewayv2_api: [api], apigatewayv2_integration: integrations, apigatewayv2_route: routes, lambda });
+    const others = [{ key: 'GET /mock', other: true }]; // a route with no integration target belongs to no edge
+    expect(edgeTo(g, 'users')?.apiRoutes).toEqual([{ key: 'GET /users' }, { key: 'POST /users' }, ...others]);
+    expect(edgeTo(g, 'orders')?.apiRoutes).toEqual([{ key: 'GET /orders' }, ...others]);
+    expect(edgeTo(g, 'spare')?.apiRoutes).toEqual(others); // no route targets it: it receives nothing
+    // An HTTP integration is drawn as an unresolved backend, and its route lands on that edge rather than `other`.
+    expect(g.edges.find((e) => e.id === 'apigw:a1->apigw-backend:a1:i5')?.apiRoutes).toEqual([{ key: 'ANY /legacy/{proxy+}' }, ...others]);
+    expect(edgeTo(g, 'users')?.label).toBe('GET /users | POST /users'); // the display label is unchanged
+  });
+  it('leaves route data absent when the API has no synced routes', () => {
+    const g = buildFlowGraph({ apigatewayv2_api: [api], apigatewayv2_integration: integrations, lambda });
+    expect(g.edges.filter((e) => e.source === 'apigw:a1').every((e) => e.apiRoutes === undefined)).toBe(true);
+  });
+});

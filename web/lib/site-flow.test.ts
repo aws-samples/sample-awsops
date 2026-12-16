@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildFlowGraph, scopedTargetIp, type FlowInput } from './flow-topology';
 import { buildSiteFlow, normalizeHost, siteHosts, type SiteEdge, type SiteFlow, type SiteFlowInput, type SiteGap, type SiteNode } from './site-flow';
-import { computeHighlight } from './site-flow-highlight';
+import { computeHighlight, parseRouteKey, selectApiRoute } from './site-flow-highlight';
 import type { FlowEdge, FlowNode } from './flow-topology';
 import type { Binding } from './service-topology/types';
 import type { TraceOverlay } from './k8s-trace-overlay';
@@ -1051,5 +1051,115 @@ describe('buildSiteFlow — unknown hops, routing policies and uncollected downs
     expect(ec2.gaps).toContain('downstream_not_collected');
     const unknownIp = run(a.dns_name, { alb: [a], tg: [tg('ip-tg', a.arn, 'ip', ['10.9.9.9'])] });
     expect(unknownIp.gaps).not.toContain('downstream_not_collected'); // nothing resolved: no compute claim either way
+  });
+});
+
+describe('rule 6: an API Gateway follows only the routes the path selects', () => {
+  const GW_HOST = 'abc123.execute-api.ap-northeast-2.amazonaws.com';
+  const fn = (name: string) => `arn:aws:lambda:${REGION}:${ACCT}:function:${name}`;
+  const L = (name: string) => `lambda:${fn(name)}`;
+  const API = 'apigw:abc123';
+  const cf = (originPath = '') => ({ resource_id: 'EAPI', domain_name: 'dapi.cloudfront.net', aliases: { Quantity: 1, Items: ['api.example.com'] },
+    origins: [{ Id: 'gw', DomainName: GW_HOST, OriginPath: originPath }], default_cache_behavior: { TargetOriginId: 'gw' } });
+  const ig = (id: string, uri: string, extra: Record<string, unknown> = {}) =>
+    ({ resource_id: id, api_id: 'abc123', integration_type: 'AWS_PROXY', integration_uri: uri, ...extra });
+  const route = (key: string, target: string) => ({ api_id: 'abc123', route_id: key, route_key: key, target: `integrations/${target}` });
+  function site(path: string, routes: Record<string, unknown>[], opts: { originPath?: string; protocol?: string; extra?: Record<string, unknown>[] } = {}) {
+    const cfRow = cf(opts.originPath);
+    const flow = buildFlowGraph({
+      cloudfront: [cfRow], lambda: ['users', 'orders', 'catchall'].map((n) => ({ resource_id: n, region: REGION, arn: fn(n) })),
+      apigatewayv2_api: [{ resource_id: 'abc123', name: 'shop-api', region: REGION, protocol_type: opts.protocol ?? 'HTTP' }],
+      apigatewayv2_integration: [ig('i1', fn('users')), ig('i2', fn('orders')), ig('i3', fn('catchall')), ...(opts.extra ?? [])],
+      apigatewayv2_route: routes,
+    });
+    return buildSiteFlow({ host: 'api.example.com', path, flow, cloudfrontRows: [cfRow], bindings: [], traces: [], dbRefs: [] });
+  }
+  const BASIC = [route('GET /users', 'i1'), route('GET /orders', 'i2')];
+
+  it('a path lights only the integration its route reaches', () => {
+    const f = site('/users', BASIC);
+    expect(f.highlight?.nodes).toContain(API);
+    expect(f.highlight?.nodes).toContain(L('users'));
+    expect(f.highlight?.nodes).not.toContain(L('orders'));
+    expect(f.highlight?.edges).not.toContain(`${API}->${L('orders')}`);
+    expect(f.gaps).not.toContain('rule_unresolved');
+  });
+  it('an unknown method reaches every method-specific route of the path, and ANY for the rest', () => {
+    const f = site('/users', [route('GET /users', 'i1'), route('POST /users', 'i2'), route('ANY /{proxy+}', 'i3')]);
+    expect(f.highlight?.nodes).toEqual(expect.arrayContaining([L('users'), L('orders'), L('catchall')]));
+    expect(f.gaps).not.toContain('rule_unresolved');
+  });
+  it('a CloudFront OriginPath naming a stage still selects the route behind it', () => {
+    const f = site('/users', BASIC, { originPath: '/prod' }); // the API receives /prod/users
+    expect(f.highlight?.nodes).toContain(L('users'));
+    expect(f.highlight?.nodes).not.toContain(L('orders'));
+    expect(f.gaps).not.toContain('rule_unresolved');
+  });
+  it('a stage reading that reaches another backend makes the hop undecidable', () => {
+    const f = site('/users', [...BASIC, { api_id: 'abc123', route_id: 'd', route_key: '$default', target: 'integrations/i3' }]);
+    // As sent to $default: GET /users. With "users" as a stage name: $default. Stages are not synced.
+    expect(f.highlight?.nodes).toContain(API);
+    expect(f.highlight?.nodes).not.toContain(L('users'));
+    expect(f.highlight?.nodes).not.toContain(L('catchall'));
+    expect(f.gaps).toContain('rule_unresolved');
+  });
+  it('no matching route stops at the API with a notice instead of an empty confident highlight', () => {
+    const f = site('/carts/1', BASIC);
+    expect(f.highlight?.nodes).toContain(API);
+    expect(f.highlight?.nodes.filter((id) => id.startsWith('lambda:'))).toEqual([]);
+    expect(f.gaps).toContain('rule_unresolved');
+  });
+  it('a selected route whose integration has no drawn backend stops at the API, not at a less specific route', () => {
+    const f = site('/legacy/a', [route('ANY /legacy/{proxy+}', 'i9'), route('ANY /{proxy+}', 'i3')]); // i9 is not synced
+    expect(f.highlight?.nodes).not.toContain(L('catchall'));
+    expect(f.gaps).toContain('rule_unresolved');
+  });
+  it.each([
+    ['an HTTP endpoint', ig('i9', 'https://legacy.example.com/v1?key=x', { integration_type: 'HTTP_PROXY' })],
+    ['a Cloud Map service', ig('i9', `arn:aws:servicediscovery:${REGION}:${ACCT}:service/srv-1`,
+      { integration_type: 'HTTP_PROXY', connection_type: 'VPC_LINK' })],
+    ['an unsynced load balancer', ig('i9', `arn:aws:elasticloadbalancing:${REGION}:${ACCT}:listener/app/gone/1/2`,
+      { integration_type: 'HTTP_PROXY', connection_type: 'VPC_LINK' })],
+  ])('a route to %s highlights its unresolved backend without a notice', (_name, integration) => {
+    const BACKEND = 'apigw-backend:abc123:i9';
+    // No catch-all route: read with "legacy" as a stage name, /a matches nothing, so only the full reading decides.
+    const f = site('/legacy/a', [route('ANY /legacy/{proxy+}', 'i9'), route('GET /users', 'i1')], { extra: [integration] });
+    expect(f.nodes.find((n) => n.id === BACKEND)?.unresolved).toBe(true);
+    expect(f.highlight?.nodes).toEqual(expect.arrayContaining([API, BACKEND]));
+    expect(f.highlight?.edges).toContain(`${API}->${BACKEND}`);
+    expect(f.highlight?.nodes).not.toContain(L('users'));
+    expect(f.gaps).not.toContain('rule_unresolved');
+  });
+  it.each([
+    ['a WebSocket API', [route('$connect', 'i1'), route('$default', 'i2')], 'WEBSOCKET'],
+    ['an HTTP route key it cannot parse', [route('GET /files/{name}.json', 'i1'), route('GET /orders', 'i2')], 'HTTP'],
+  ])('%s is undecidable', (_label, routes, protocol) => {
+    const f = site('/orders', routes, { protocol });
+    expect(f.highlight?.nodes.filter((id) => id.startsWith('lambda:'))).toEqual([]);
+    expect(f.gaps).toContain('rule_unresolved');
+  });
+  it('an API with one backend and no synced routes still continues to it', () => {
+    const flow = buildFlowGraph({ cloudfront: [cf()], lambda: [{ resource_id: 'users', region: REGION, arn: fn('users') }],
+      apigatewayv2_api: [{ resource_id: 'abc123', region: REGION, protocol_type: 'HTTP' }], apigatewayv2_integration: [ig('i1', fn('users'))] });
+    const f = buildSiteFlow({ host: 'api.example.com', path: '/anything', flow, cloudfrontRows: [cf()], bindings: [], traces: [], dbRefs: [] });
+    expect(f.highlight?.nodes).toContain(L('users'));
+    expect(f.gaps).not.toContain('rule_unresolved');
+  });
+
+  it('selects routes in the order the API Gateway documentation gives ($default stage)', () => {
+    const table = ['GET /pets/dog/1', 'GET /pets/dog/{id}', 'GET /pets/{proxy+}', 'ANY /{proxy+}', '$default']
+      .map((key) => ({ key: parseRouteKey(key), target: key }));
+    const pick = (method: string, path: string) => selectApiRoute(table, method, path.split('/').filter(Boolean))?.target;
+    expect(pick('GET', '/pets/dog/1')).toBe('GET /pets/dog/1');
+    expect(pick('GET', '/pets/dog/2')).toBe('GET /pets/dog/{id}');
+    expect(pick('GET', '/pets/cat/1')).toBe('GET /pets/{proxy+}');
+    expect(pick('POST', '/test/5')).toBe('ANY /{proxy+}');
+    expect(pick('POST', '/')).toBe('$default'); // a greedy variable needs at least one segment
+  });
+  it('parses only HTTP route keys', () => {
+    expect(parseRouteKey('$default')).toBe('default');
+    expect(parseRouteKey('ANY /{proxy+}')).toEqual({ method: 'ANY', segs: [], greedy: true });
+    expect(parseRouteKey('GET /pets/{id}')).toEqual({ method: 'GET', segs: ['pets', '{id}'], greedy: false });
+    for (const k of ['$connect', 'sendMessage', 'GET /a/{proxy+}/b', 'GET /f.{ext}', 'get /x']) expect(parseRouteKey(k)).toBeNull();
   });
 });

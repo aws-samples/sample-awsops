@@ -46,7 +46,13 @@ export interface FlowEdge { id: string; source: string; target: string; confiden
    *  (an unparseable priority, forward rules on more than one listener). */
   rules?: FlowRule[];
   /** ALB→TG edges: every synced forward rule naming this TG gives it weight 0, so it receives no requests. */
-  receivesNothing?: boolean }
+  receivesNothing?: boolean;
+  /** API Gateway→backend edges: the API's routes whose integration is this edge (structured form of `label`), followed
+   *  by its routes that reach no drawn backend (`other: true`: an integration without an edge, or no integration
+   *  target). Empty when no route targets this edge; absent when the API has no synced routes. */
+  apiRoutes?: FlowApiRoute[] }
+/** One API Gateway route: its `route_key` as synced (`$default`, or `METHOD /path`). */
+export interface FlowApiRoute { key: string; other?: true }
 /** One ALB listener rule: path-pattern/host-header Values; `other` = any other condition (or one without Values). */
 export interface FlowRule { priority: number | 'default'; paths: string[]; hosts: string[]; other: boolean }
 export interface FlowGraph {
@@ -662,10 +668,16 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
   // Lambdas an apigw actually fronts). VPC_LINK (private) integration whose integration_uri is an
   // ELBv2 listener ARN → the existing ALB/NLB node (so apigw→ALB→TG→ECS chains). connection_type is
   // the authoritative VPC_LINK signal; the listener→LB transform is guarded to a real listener ARN.
+  // Each integration records the edge it drew, so the route pass in 3c maps routes onto exactly these edges.
+  const integrationEdge = new Map<string, string>(); // api_id:integration_id → apigw→backend edge id
   for (const ig of input.apigatewayv2_integration ?? []) {
     const apiId = str(ig.api_id);
     if (!apigwIds.has(apiId)) continue;
     const apigwNode = `apigw:${apiId}`;
+    const drawn = (target: string) => {
+      addEdge(apigwNode, target, 'observed', routeKey);
+      if (edgeIds.has(`${apigwNode}->${target}`)) integrationEdge.set(`${apiId}:${str(ig.resource_id)}`, `${apigwNode}->${target}`);
+    };
     const routeKey = routeKeyByIntegration.get(`${apiId}:${str(ig.resource_id)}`); // route path(s) → this integration
     const uri = str(ig.integration_uri);
     const lArn = lambdaArnFromIntegration(uri);
@@ -674,20 +686,38 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
       const row = lambdaRowByArn.get(lArn);
       addNode(node, 'lambda', row ? str(row.resource_id) || lArn : lArn.split(':function:')[1] || lArn,
         row ? { row, invType: 'lambda' } : { arn: lArn });
-      addEdge(apigwNode, node, 'observed', routeKey);
+      drawn(node);
       continue;
     }
     if (str(ig.connection_type) === 'VPC_LINK') {
       const derived = lbArnFromListener(uri);
       const id = derived ? lbByArn.get(derived) : undefined;
-      if (id) { addEdge(apigwNode, id, 'observed', routeKey); continue; }
+      if (id) { drawn(id); continue; }
     }
     // Any other backend (Cloud Map service discovery, an HTTP URL, an unsynced LB listener, an AWS service
     // integration) is an honest unresolved node, never a silent leaf. Only the URL host / ARN service is kept.
     const backend = `apigw-backend:${apiId}:${str(ig.resource_id)}`;
     addNode(backend, 'origin', integrationLabel(uri, str(ig.integration_type)), { unresolved: true,
       integrationType: str(ig.integration_type), ...(str(ig.connection_type) ? { connectionType: str(ig.connection_type) } : {}) });
-    addEdge(apigwNode, backend, 'observed', routeKey);
+    drawn(backend);
+  }
+
+  // 3c) Structured API Gateway routes for path matching (the label above keeps the display form). Each integration
+  // maps to the apigw→backend edge 3b drew for it, unresolved backends included. Two integrations onto one backend
+  // share its edge, so both sets of routes land on it; a route whose integration drew no edge is `other`.
+  const apiRouteTable = new Map<string, { own: Map<string, FlowApiRoute[]>; other: string[] }>(); // api node id → routes
+  for (const r of input.apigatewayv2_route ?? []) {
+    const apiId = str(r.api_id), key = str(r.route_key);
+    if (!apigwIds.has(apiId) || !key) continue;
+    const t = apiRouteTable.get(`apigw:${apiId}`) ?? apiRouteTable.set(`apigw:${apiId}`, { own: new Map(), other: [] }).get(`apigw:${apiId}`)!;
+    const m = str(r.target).match(/^integrations\/(.+)$/);
+    const edgeId = m ? integrationEdge.get(`${apiId}:${m[1]}`) : undefined;
+    if (edgeId) (t.own.get(edgeId) ?? t.own.set(edgeId, []).get(edgeId)!).push({ key });
+    else t.other.push(key);
+  }
+  for (const e of edges) {
+    const t = apiRouteTable.get(e.source);
+    if (t) e.apiRoutes = [...(t.own.get(e.id) ?? []), ...t.other.map((key) => ({ key, other: true as const }))];
   }
 
   // 4) ALB/NLB → TG (via load_balancer_arns) and TG → targets (target_health_descriptions).

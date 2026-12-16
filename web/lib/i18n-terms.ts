@@ -176,9 +176,10 @@ export const TERMS: Record<string, Pair> = {
     en: 'This host exists only in a private hosted zone, so no public request path is highlighted.', zh: '此主机仅存在于私有托管区域，因此不高亮公共请求路径。',
     ja: 'このホストはプライベートホストゾーンにのみ存在するため、公開リクエストパスを強調表示しません。',
   },
-  '로드 밸런서 리스너 규칙을 확인하지 못해 경로 강조가 일부에서 멈춥니다.': {
-    en: 'Load balancer listener rules could not be confirmed, so path highlighting stops partway.', zh: '无法确认负载均衡器监听规则，因此路径高亮在中途停止。',
-    ja: 'ロードバランサーのリスナールールを確認できないため、パスの強調表示が途中で止まります。',
+  '로드 밸런서 리스너 규칙이나 API Gateway 라우트로 요청이 가는 곳을 확인하지 못해 경로 강조가 일부에서 멈춥니다.': {
+    en: 'Load balancer listener rules or API Gateway routes could not confirm where the request goes, so path highlighting stops partway.',
+    zh: '无法通过负载均衡器监听规则或 API Gateway 路由确认请求的去向，因此路径高亮在中途停止。',
+    ja: 'ロードバランサーのリスナールールや API Gateway のルートからリクエストの行き先を確認できないため、パスの強調表示が途中で止まります。',
   },
   '요청 경로에 맞는 캐시 동작이나 리스너 규칙이 없습니다.': {
     en: 'No cache behavior or listener rule matches this request path.', zh: '没有与此请求路径匹配的缓存行为或监听规则。',
