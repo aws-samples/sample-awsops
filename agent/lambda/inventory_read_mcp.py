@@ -88,6 +88,27 @@ MATERIALIZED_TOPOLOGY_NOTE = (
     "disclose failed flow/infra verification; an absent consistency field is not a guarantee."
 )
 
+# Gaps every service publication carries until NFM flows and live Kubernetes ownership are collected.
+# Mirrors web/lib/service-topology/snapshot.ts BASELINE_SNAPSHOT_GAPS.
+SERVICE_BASELINE_GAPS = ("nfm:not_collected", "kubernetes:live_ownership_unavailable")
+
+
+def _service_coverage_note(view):
+    """Classify a service view's gaps and sources so 'partial' is not read as a failed collection."""
+    gaps = [g for g in (view.get("gaps") or []) if isinstance(g, str)]
+    extra = [g for g in gaps if g not in SERVICE_BASELINE_GAPS]
+    degraded = [str(s.get("sourceId") or "unknown") for s in (view.get("sources") or []) if isinstance(s, dict) and (
+        s.get("stale") or s.get("retained") or s.get("capped") or s.get("status") not in ("ok", "empty"))]
+    if not extra and not degraded:
+        return ("Only the standing baseline gaps apply (NFM flows and live Kubernetes ownership are not "
+                "collected); status 'partial' does not indicate a failed or stale source.")
+    def listed(items):
+        return (", ".join(items[:20]) + (" +%d more" % (len(items) - 20) if len(items) > 20 else "")) or "none"
+    return ("Degraded coverage. Non-baseline gaps: " + listed(extra)
+            + ". Sources that are not current: " + listed(degraded)
+            + ". Elements read only from these sources are not current; projection_limit gaps count "
+            "entities and relations omitted at publication.")
+
 
 # ── Pure detection logic (fixture-testable; no DB) ───────────────────────────────────────────────
 def _states(tg):
@@ -764,6 +785,8 @@ def lambda_handler(event, context):
                         "error": "service_projection_too_large", "hint": "Select an exact service entity ID."})}
                 view = json.loads("".join(row["view"] for row in rows)) if rows else {
                     "contractVersion": 1, "status": "unavailable", "snapshotId": None, "reason": "no_publication"}
+                if view.get("snapshotId"):
+                    view["coverageNote"] = _service_coverage_note(view)
                 if view.get("snapshotId") and not view.get("entities"):
                     view["warning"] = "An empty selection does not establish absence of services or healthy collection. Inspect selection, sources and gaps."
                 return _ok(view)
