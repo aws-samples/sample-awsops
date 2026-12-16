@@ -38,6 +38,7 @@ const TILE: Partial<Record<NetKind, { color: string; icon: LucideIcon; label: st
   alb: { color: '#8C4FFF', icon: Scale, label: 'ALB' },
   nlb: { color: '#8C4FFF', icon: Scale, label: 'NLB' },
   rds: { color: '#C925D1', icon: Database, label: 'RDS' },
+  rds_proxy: { color: '#C925D1', icon: Waypoints, label: 'RDS Proxy' },
   more: { color: '#7D8998', icon: Box, label: '' },
 };
 const CARD: Partial<Record<NetKind, { color: string; icon: LucideIcon }>> = {
@@ -85,7 +86,8 @@ function GroupNode({ data }: NodeProps) {
 function CardNode({ data }: NodeProps) {
   const { net: n, theme } = data as NetData;
   const spec = CARD[n.kind] ?? CARD.external!;
-  const Icon = spec.icon;
+  // A non-VPC attachment stub (TGW peering, VPN, DX gateway, …) is not a VPC: draw it as a connection.
+  const Icon = n.attachmentType ? Waypoints : spec.icon;
   return (
     <div className="flex h-full w-full items-center gap-2 rounded-md px-2" style={{
       border: `1.5px ${n.kind === 'external' ? 'dashed' : 'solid'} ${spec.color}`,
@@ -176,8 +178,9 @@ export function toFlowElements(topology: NetworkTopology, theme: Theme): { nodes
 /** VPC key a click should toggle into the selection, or null for non-VPC nodes. */
 export function selectableVpcKey(node: Node): string | null {
   const n = (node.data as NetData | undefined)?.net;
-  // A stub without an inventory row cannot expand, so it never consumes a selection slot.
-  return n && n.vpcKey && (n.kind === 'vpc' || (n.kind === 'external' && n.inInventory === true)) ? n.vpcKey : null;
+  // A stub without an inventory row cannot expand, so it never consumes a selection slot; an
+  // unknown one (fleet read cut by its limit) may still hold rows, so it stays expandable.
+  return n && n.vpcKey && (n.kind === 'vpc' || (n.kind === 'external' && n.inInventory !== false)) ? n.vpcKey : null;
 }
 
 export default function NetworkDiagram({ topology, theme, onSelectVpc }:

@@ -91,7 +91,10 @@ describe('GET /api/network-topology', () => {
     expect(sql).toContain('LIMIT 20001');
     expect(sql).not.toContain('LIMIT 8001');
     expect(sql).toContain("CASE WHEN resource_type IN ('transit_gateway_attachment', 'vpc_peering_connection', 'transit_gateway') THEN 0 ELSE 1 END");
-    expect(params).toHaveLength(1);
+    // Fleet types, then the ledger types (fleet only when no VPC is selected).
+    expect(params).toHaveLength(2);
+    expect(params[1]).toEqual(params[0]);
+    expect(sql).toContain('FROM inventory_sync_runs WHERE account_id = \'self\' AND resource_type = ANY($2)');
   });
 
   it('issues one statement with both limits when vpcs are selected', async () => {
@@ -106,7 +109,46 @@ describe('GET /api/network-topology', () => {
     expect(params[2]).toEqual(['vpc-aaaaaaaa', 'vpc-cccccccc']);
     expect(sql).toContain("WHEN resource_type = 'vpc' AND resource_id = ANY($3) THEN 1");
     // Structural rows sort ahead of tiles so the detail cap never drops the AZ/subnet skeleton.
-    expect(sql).toMatch(/ORDER BY \(resource_type NOT IN \('subnet', 'route_table', 'internet_gateway', 'nat_gateway'\)\), resource_type/);
+    expect(sql).toMatch(/ORDER BY \(resource_type NOT IN \('subnet', 'route_table', 'internet_gateway', 'nat_gateway'\)\), scope_rank, resource_type/);
+    // Within each band rows interleave over (selected VPC, type) so no partition starves the others.
+    expect(sql).toContain('row_number() OVER (PARTITION BY scope_vpc, resource_type');
+    expect(sql).toContain('resource_type = ANY($4)');
+    expect(params[3]).toEqual([...params[0], ...params[1]]);
+  });
+
+  it('uses the deployment host id while the registry has no host row', async () => {
+    listAccounts.mockResolvedValue([{ accountId: B, alias: 'member', isHost: false, enabled: true }]);
+    const original = process.env.HOST_ACCOUNT_ID;
+    process.env.HOST_ACCOUNT_ID = A;
+    // The host's own VPC row carries no owner_id, so only the deployment id can name the host.
+    query.mockResolvedValue({ rows: [{ ...fleetRows[0], data: { name: 'hub' } }] });
+    try {
+      const body = await (await get(`?vpcs=self/${R}/vpc-aaaaaaaa`)).json();
+      expect(body.level).toBe('detail');
+      const ids = body.nodes.map((n: { id: string }) => n.id);
+      expect(ids).toContain(`account:${A}`);
+      expect(ids).toContain(`vpc:${A}/${R}/vpc-aaaaaaaa`);
+      expect(ids).not.toContain('account:self');
+      expect(query.mock.calls[0][1][2]).toEqual(['vpc-aaaaaaaa']);
+    } finally {
+      if (original === undefined) delete process.env.HOST_ACCOUNT_ID; else process.env.HOST_ACCOUNT_ID = original;
+    }
+  });
+
+  it('reports the sweep ledger of every projected type', async () => {
+    query.mockResolvedValue({ rows: [...fleetRows,
+      { resource_type: 'vpc', account_id: 'self', region: null, resource_id: 'vpc', data: { status: 'succeeded' },
+        captured_at: new Date(), part: 'ledger' },
+      { resource_type: 'transit_gateway', account_id: 'self', region: null, resource_id: 'transit_gateway', data: { status: 'failed' },
+        captured_at: null, part: 'ledger' },
+    ] });
+    const body = await (await get('')).json();
+    expect(body.collection).toEqual([
+      { type: 'vpc', status: 'succeeded', lastSuccessAt: expect.any(String), stale: false },
+      { type: 'transit_gateway', status: 'failed', lastSuccessAt: null, stale: true },
+      { type: 'transit_gateway_attachment', status: 'missing', lastSuccessAt: null, stale: true },
+      { type: 'vpc_peering_connection', status: 'missing', lastSuccessAt: null, stale: true },
+    ]);
   });
 
   it('flags truncation when fleet rows exceed the cap', async () => {

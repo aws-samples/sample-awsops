@@ -1,5 +1,7 @@
 import { verifyUser } from '@/lib/auth';
 import { listAccounts } from '@/lib/accounts';
+import { currentAccountId } from '@/lib/account';
+import { inventoryStaleAfterMs } from '@/lib/graph-state';
 import { buildNetworkTopology } from '@/lib/network-topology';
 import { readNetworkRows } from '@/lib/network-topology-read';
 import { MAX_DETAIL_VPCS } from '@/lib/network-topology-types';
@@ -28,12 +30,19 @@ export async function GET(request: Request) {
   if (vpcs.length > MAX_DETAIL_VPCS) return invalid();
   try {
     const registry = await listAccounts();
-    const hostAccountId = registry.find((a) => a.isHost)?.accountId ?? null;
+    // The host row is seeded lazily by GET /api/accounts; until then the deployment's own id stands in.
+    const configuredHost = currentAccountId();
+    const hostAccountId = registry.find((a) => a.isHost)?.accountId
+      ?? (/^\d{12}$/.test(configuredHost) ? configuredHost : null);
     const aliases = Object.fromEntries(registry.filter((a) => a.alias).map((a) => [a.accountId, a.alias]));
     // Keys may say `self`; the model keys VPCs by the real host account id.
     const selected = vpcs.map((v) => (v.startsWith('self/') && hostAccountId ? `${hostAccountId}${v.slice(4)}` : v));
-    const { rows, truncated } = await readNetworkRows([...new Set(selected.map((v) => v.split('/')[2]))]);
-    return reply(buildNetworkTopology(rows, { hostAccountId, aliases, truncated, selection: { accounts, vpcs: selected } }));
+    const read = await readNetworkRows([...new Set(selected.map((v) => v.split('/')[2]))]);
+    return reply(buildNetworkTopology(read.rows, {
+      hostAccountId, aliases, selection: { accounts, vpcs: selected },
+      truncated: read.truncated, fleetTruncated: read.fleetTruncated, truncatedScopes: read.truncatedScopes,
+      ledger: read.ledger, staleAfterMs: inventoryStaleAfterMs(),
+    }));
   } catch {
     return reply({ status: 'error', message: 'network_topology_unavailable' }, 503);
   }
