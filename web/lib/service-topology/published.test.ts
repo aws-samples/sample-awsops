@@ -209,3 +209,12 @@ it.each(['cloudfront','route53','waf','apigatewayv2_api'])('joins scoped %s flow
   expect(projectPublished(rows,[],sources).entities).toHaveLength(1);
   expect(projectPublished([rows[0],{...rows[1],region:'another-region'}],[],sources).entities).toHaveLength(2);
 });
+
+it('keeps the infra context relations and optional placement sources out of the service topology', async () => {
+  const { SERVICE_INVENTORY_TYPES, SERVICE_EXCLUDED_RELATIONS } = await import('./read-published');
+  const { INFRA_PLACEMENT_ENRICHMENT } = await import('../graph-inventory-read');
+  for (const optional of INFRA_PLACEMENT_ENRICHMENT.filter((t) => t !== 'vpc_endpoint')) {
+    expect(SERVICE_INVENTORY_TYPES).not.toContain(optional);
+  }
+  expect([...SERVICE_EXCLUDED_RELATIONS].sort()).toEqual(['infra:belongs_to_vpc', 'infra:sg_allows']);
+});

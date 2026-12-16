@@ -9,7 +9,7 @@ import { publishServiceTopology } from './service-topology/store';
 import { rebuildServiceTopology } from './service-topology/read-published';
 import { rebuildGraph, rebuildInfraGraph, rebuildTraceGraph } from './graph-store';
 import * as graphStore from './graph-store';
-import { inventorySnapshot, inventoryAccounts, recordUnattempted, INFRA_TYPES } from './graph-inventory';
+import { inventorySnapshot, inventoryAccounts, recordUnattempted, INFRA_TYPES, INFRA_PLACEMENT_ENRICHMENT } from './graph-inventory';
 import { HOST_ONLY_TREND_TYPES } from './trend-utils';
 import { readGraphState, writeGraphState } from './graph-state';
 import { servicePublicationTransaction, graphTransaction, graphReadTransaction, GraphReadBusy, GraphReadDeadline } from './graph-transaction';
@@ -250,6 +250,29 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
     await expect(publishServiceTopology(pool,empty,revised.snapshotId,async()=>true)).rejects.toThrow('unconfirmed_empty_projection');
     expect((await pool.query('SELECT snapshot_id FROM service_topology_heads')).rows[0].snapshot_id).toBe(revised.snapshotId);
 
+  });
+  it('publishes the same service relations when the infra graph adds structural and SG-reference edges', async () => {
+    await pool.query(`INSERT INTO inventory_resources(resource_type, resource_id, data, captured_at) VALUES
+      ('vpc','vpc-1','{}',$1), ('subnet','subnet-1','{"vpc_id":"vpc-1"}',$1),
+      ('security_group','sg-a','{"group_id":"sg-a","vpc_id":"vpc-1"}',$1),
+      ('security_group','sg-b',$2::jsonb,$1)`, [recent, JSON.stringify({ group_id: 'sg-b', vpc_id: 'vpc-1',
+      ip_permissions: [{ IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432, UserIdGroupPairs: [{ GroupId: 'sg-a' }] }] })]);
+    await pool.query(`UPDATE inventory_sync_runs SET row_count=CASE resource_type WHEN 'security_group' THEN 2 ELSE 1 END
+      WHERE resource_type IN ('vpc','subnet','security_group')`);
+    await hostParticipation();
+    await trace();
+    await build('infra');
+    await build('flow');
+    const context = await pool.query(`SELECT rel FROM topology_edges WHERE account_id='self' AND class='infra'
+      AND rel IN ('infra:belongs_to_vpc','infra:sg_allows')`);
+    expect(new Set(context.rows.map(r => r.rel))).toEqual(new Set(['infra:belongs_to_vpc', 'infra:sg_allows']));
+    const published = await rebuildServiceTopology(pool);
+    expect(published.outcome).toBe('published');
+    const kinds = (await pool.query('SELECT DISTINCT kind FROM service_topology_relations WHERE snapshot_id=$1',
+      [published.snapshotId])).rows.map(r => r.kind);
+    expect(kinds).toContain('calls');
+    expect(kinds).not.toContain('infra:belongs_to_vpc');
+    expect(kinds).not.toContain('infra:sg_allows');
   });
   it('discovers configured ECS services with no trace and keeps identically named services in different clusters separate', async () => {
     const account='111111111111', region='us-east-1', base='arn:aws:ecs:'+region+':'+account+':cluster/';
@@ -966,6 +989,42 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
     expect(snapshot.rows[0].data).toEqual({ name: 'fixture' });
     expect((await build('infra')).published).toBe(1);
   });
+  it('never withholds the infra graph for a failed optional placement source and places it once collected', async () => {
+    await seed('infra');
+    await pool.query(`INSERT INTO inventory_resources(resource_type, resource_id, data, captured_at)
+      VALUES ('opensearch','search',$1::jsonb,$2)`, [JSON.stringify({ domain_name: 'search', vpc_options: { VPCId: 'one' } }), recent]);
+    await pool.query("UPDATE inventory_sync_runs SET status='failed' WHERE resource_type='opensearch'");
+    await hostParticipation();
+    expect((await build('infra')).published).toBe(1);
+    const kinds = async () => (await pool.query("SELECT kind FROM topology_nodes WHERE account_id='self' AND class='infra'")).rows.map(r => r.kind);
+    expect(await kinds()).not.toContain('opensearch');
+    await pool.query("UPDATE inventory_sync_runs SET status='succeeded', row_count=1 WHERE resource_type='opensearch'");
+    await hostParticipation();
+    expect((await build('infra')).published).toBe(1);
+    expect(await kinds()).toContain('opensearch');
+    const placed = await pool.query(`SELECT target FROM topology_edges WHERE account_id='self' AND class='infra'
+      AND rel='infra:in_vpc' AND source LIKE 'opensearch:%'`);
+    expect(placed.rows.map(r => r.target)).toEqual([expect.stringMatching(/^vpc:/)]);
+  });
+  it('publishes the infra graph when one security group references more groups than the per-row budget holds', async () => {
+    await seed('infra');
+    // About 2,000 referenced groups: the reduced rule set alone would exceed the 64KiB row limit.
+    const pairs = Array.from({ length: 2000 }, (_, i) => ({ GroupId: `sg-${String(i).padStart(17, '0')}`, UserId: '111111111111' }));
+    await pool.query(`INSERT INTO inventory_resources(resource_type, resource_id, data, captured_at)
+      VALUES ('security_group','sg-wide',$1::jsonb,$2), ('security_group','sg-peer',$3::jsonb,$2)`, [
+      JSON.stringify({ group_id: 'sg-wide', vpc_id: 'one', ip_permissions: [{ IpProtocol: 'tcp', FromPort: 443, ToPort: 443,
+        UserIdGroupPairs: [{ GroupId: 'sg-peer' }, ...pairs] }] }), recent,
+      JSON.stringify({ group_id: 'sg-peer', vpc_id: 'one', ip_permissions: [{ IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432,
+        UserIdGroupPairs: [{ GroupId: 'sg-wide' }] }] })]);
+    await pool.query("UPDATE inventory_sync_runs SET row_count=2 WHERE resource_type='security_group'");
+    await hostParticipation();
+    expect((await build('infra')).published).toBe(1);
+    const wide = await pool.query(`SELECT meta FROM topology_nodes WHERE account_id='self' AND class='infra' AND id LIKE 'sg:%sg-wide'`);
+    expect(wide.rows[0].meta).toMatchObject({ sgReferencesOmitted: true });
+    // The bounded peer still contributes its own reference; the oversized side is left out.
+    const refs = await pool.query(`SELECT source, target FROM topology_edges WHERE account_id='self' AND class='infra' AND rel='infra:sg_allows'`);
+    expect(refs.rows).toEqual([{ source: expect.stringMatching(/sg-wide$/), target: expect.stringMatching(/sg-peer$/) }]);
+  });
   it('projects unused flow fields before byte limits while preserving its real graph inputs', async () => {
     await seed('flow');
     await pool.query(`UPDATE inventory_resources SET data=data || jsonb_build_object(
@@ -1185,8 +1244,10 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
     const nodes = (await pool.query("SELECT * FROM topology_nodes WHERE account_id='self' AND class='infra' ORDER BY id")).rows;
     expect(nodes.map(node => node.id)).toEqual(['subnet:subnet-lost', 'vpc:vpc-kept']);
     expect(previous).toMatchObject({ status: 'ok', stale: false, retainedPrevious: false });
-    // Enrichment sources (rds_cluster, rds_proxy) are evaluated separately, never published sources.
-    expect(previous.publishedSources).toHaveLength(INFRA_TYPES.filter(type => !['rds_cluster', 'rds_proxy'].includes(type)).length);
+    // Enrichment sources (rds_cluster, rds_proxy and the nested-placement types) are evaluated
+    // separately, never published sources.
+    const enrichment = ['rds_cluster', 'rds_proxy', ...INFRA_PLACEMENT_ENRICHMENT];
+    expect(previous.publishedSources).toHaveLength(INFRA_TYPES.filter(type => !enrichment.includes(type)).length);
 
     await pool.query(`DELETE FROM inventory_resources WHERE resource_type='subnet';
       DELETE FROM inventory_sync_runs WHERE resource_type='subnet';`);

@@ -10,15 +10,26 @@ export const inventoryTypesForAccount = (types: string[], account: string) =>
   account === 'self' ? types : types.filter(type => !HOST_ONLY_TREND_TYPES.has(type));
 
 // These fields/types are the placement inputs consumed by buildInfraGraph and produced by
-// sync_lambda. Nested opensearch.vpc_options / msk.provisioned are not placement inputs.
-export const INFRA_TYPES = ['vpc', 'subnet', 'security_group', 'ec2', 'lambda', 'rds',
+// sync_lambda. The placement-enrichment types sit outside the base list so the service-topology
+// publisher's flow-class inventory read does not gain them as required sources.
+export const INFRA_BASE_TYPES = ['vpc', 'subnet', 'security_group', 'ec2', 'lambda', 'rds',
   'alb', 'nlb', 'target_group', 'elasticache', 'route_table', 'nat_gateway', 'neptune_cluster',
   'rds_cluster', 'rds_proxy'];
+/** Optional infra placement sources: a failed, stale or partial sweep withholds only that type. */
+export const INFRA_PLACEMENT_ENRICHMENT = ['vpc_endpoint', 'opensearch', 'msk'];
+export const INFRA_TYPES = [...INFRA_BASE_TYPES, ...INFRA_PLACEMENT_ENRICHMENT];
 // endpoint/reader_endpoint/custom_endpoints are the dialable DB hosts trace spans bind to.
 const INFRA_FIELDS = ['vpc_id', 'subnet_id', 'subnet_ids', 'vpc_subnet_ids', 'subnets',
   'availability_zones', 'security_groups', 'security_group_ids', 'vpc_security_group_ids',
   'vpc_security_groups', 'endpoint_address', 'endpoint', 'reader_endpoint', 'custom_endpoints',
   'group_name', 'title', 'name', 'tags'];
+// Infra-only inputs, each reduced in SQL to the identifiers buildInfraGraph reads: SG rules keep
+// only group references (no CIDRs or descriptions), OpenSearch/MSK keep only VPC, subnet and SG ids.
+const INFRA_ONLY_FIELDS = ['owner_id', 'ip_permissions', 'ip_permissions_egress', 'vpc_options', 'provisioned'];
+/** Per-field bound on a group's reduced SG-reference rules. A larger set is projected as JSON null
+ *  (references unknown) so one group's optional context never withholds the core security_group
+ *  source under the per-row and aggregate input budgets. */
+export const MAX_SG_REFERENCE_BYTES = 8192;
 // Flow joins and safe display fields consumed by buildFlowGraph; unused provider blobs
 // must not exhaust the transfer budget or override authoritative identity columns.
 const FLOW_FIELDS = [...INFRA_FIELDS, 'name', 'arn', 'dns_name', 'domain_name', 'aliases', 'origins', 'web_acl_id',
@@ -133,6 +144,24 @@ async function inventorySnapshotFromClient(client: PoolClient, cls: GraphClass, 
               'TargetHealth',jsonb_build_object('State',item#>'{TargetHealth,State}')))
             ELSE item END ORDER BY ordinal), '[]'::jsonb)
            FROM jsonb_array_elements(value) WITH ORDINALITY AS targets(item,ordinal))
+        WHEN key IN ('ip_permissions','ip_permissions_egress') THEN CASE WHEN jsonb_typeof(value)='array' THEN
+          (SELECT CASE WHEN octet_length(reduced::text) <= ${MAX_SG_REFERENCE_BYTES} THEN reduced ELSE 'null'::jsonb END FROM
+          (SELECT coalesce(jsonb_agg(jsonb_build_object('IpProtocol',item->'IpProtocol','FromPort',item->'FromPort',
+              'ToPort',item->'ToPort','UserIdGroupPairs',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+                'GroupId',pair->'GroupId','UserId',pair->'UserId') ORDER BY pn), '[]'::jsonb)
+                FROM jsonb_array_elements(item->'UserIdGroupPairs') WITH ORDINALITY AS pairs(pair,pn)
+                WHERE jsonb_typeof(pair)='object')) ORDER BY ordinal), '[]'::jsonb)
+           FROM jsonb_array_elements(value) WITH ORDINALITY AS rules(item,ordinal)
+           WHERE CASE WHEN jsonb_typeof(item->'UserIdGroupPairs')='array'
+             THEN jsonb_array_length(item->'UserIdGroupPairs') > 0 ELSE false END) AS bounded(reduced))
+          ELSE '[]'::jsonb END
+        WHEN key='vpc_options' THEN CASE WHEN jsonb_typeof(value)='object' THEN jsonb_strip_nulls(jsonb_build_object(
+          'VPCId',value->'VPCId','SubnetIds',value->'SubnetIds','SecurityGroupIds',value->'SecurityGroupIds'))
+          ELSE 'null'::jsonb END
+        WHEN key='provisioned' THEN CASE WHEN jsonb_typeof(value)='object' THEN jsonb_build_object('BrokerNodeGroupInfo',
+          jsonb_strip_nulls(jsonb_build_object('ClientSubnets',value#>'{BrokerNodeGroupInfo,ClientSubnets}',
+            'SecurityGroups',value#>'{BrokerNodeGroupInfo,SecurityGroups}')))
+          ELSE 'null'::jsonb END
         ELSE value END), '{}'::jsonb)
        FROM jsonb_each(data) WHERE key=ANY($3)) AS data
     FROM inventory_resources WHERE account_id=$1 AND resource_type=ANY($2)
@@ -148,7 +177,7 @@ async function inventorySnapshotFromClient(client: PoolClient, cls: GraphClass, 
     CASE WHEN bytes <= $5 AND total_bytes <= $6 THEN data ELSE NULL END AS data,
     bytes > $5 OR total_bytes > $6 AS oversized
     FROM budgeted ORDER BY ${order}`,
-  [account, types, cls === 'infra' ? INFRA_FIELDS : FLOW_FIELDS, rowCap + 1, ROW_BYTES, SNAPSHOT_BYTES,
+  [account, types, cls === 'infra' ? [...INFRA_FIELDS, ...INFRA_ONLY_FIELDS] : FLOW_FIELDS, rowCap + 1, ROW_BYTES, SNAPSHOT_BYTES,
     [...enrichment]]);
   const rows = result.rows.map(row => ({ ...row, data: redactInventorySecrets(row.data) })) as InventoryRow[];
   const truncated = rows.length > rowCap || rows.some(row => row.oversized);

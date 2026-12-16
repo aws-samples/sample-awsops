@@ -7,6 +7,7 @@ import { queueClaimMeta } from '@/lib/trace-evidence';
 import { inferenceClaimMeta } from '@/lib/inference-evidence';
 import { redactInventorySecrets } from '@/lib/inventory-redaction';
 import { splitUnionNodeId, unionNodeId, type GraphSelection } from '@/lib/graph-identity';
+import { INFRA_CONTEXT_RELATIONS } from '@/lib/infra-topology';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,7 @@ function evidenceEdges(rows: Record<string, any>[], cls: string, union: boolean)
 }
 
 const NODE_LIMIT = 4000, EDGE_LIMIT = 8000;
+const INFRA_CONTEXT_RELATION_LIST: string[] = Object.values(INFRA_CONTEXT_RELATIONS);
 const unknownCollection = (cls: GraphClass) => ({ status: 'unknown', stale: true,
   captured_at: null, attempted_at: null, sources: [], evidenceKind: cls === 'trace' ? 'trace' : 'inventory' });
 
@@ -64,8 +66,10 @@ async function graphRows(client: Parameters<Parameters<typeof graphReadTransacti
         WHERE n.account_id=e.account_id AND n.id=e.source)
       AND EXISTS (SELECT 1 FROM unnest($3::text[], $4::text[]) n(id,account_id)
         WHERE n.account_id=e.account_id AND n.id=e.target)
-    ORDER BY account_id, source, target, rel, captured_at DESC LIMIT ${EDGE_LIMIT + 1}`,
-    [cls, account, visible.map(row => row.id), visible.map(row => row.account_id ?? account)]);
+    ORDER BY CASE WHEN $1 = 'infra' AND e.rel = ANY($5::text[]) THEN 1 ELSE 0 END,
+      account_id, source, target, rel, captured_at DESC LIMIT ${EDGE_LIMIT + 1}`,
+    // Infra context (structural and SG-reference) edges rank after placement, so a capped read keeps placement.
+    [cls, account, visible.map(row => row.id), visible.map(row => row.account_id ?? account), INFRA_CONTEXT_RELATION_LIST]);
   return { nodes: visible,
     edges: edges.rows.slice(0, EDGE_LIMIT),
     truncated: nodes.rows.length > NODE_LIMIT || edges.rows.length > EDGE_LIMIT };

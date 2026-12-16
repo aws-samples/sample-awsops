@@ -86,3 +86,32 @@ def test_scoped_neighborhood_wins_over_alphabetical_graph_noise(pg):
     assert len(found["relationships"]) == 1
     assert found["relationships"][0]["kind"] == "configured_dependency"
     assert "graph_cap" in found["incomplete"]
+
+
+def test_placement_edge_survives_dense_structural_and_sg_reference_edges(pg):
+    """A focused resource's own placement edge survives dense structural (subnet/SG -> VPC) and
+    SG-reference edges on unbound nodes: edges touching bound resources rank first. This does not
+    cover more than 400 rank-0 edges (for example a bound VPC with hundreds of SGs); there the
+    existing 400-edge cap can still drop it and graph_cap discloses the cut."""
+    for kind, rid in (("ec2", "i-0123456789abcdef0"), ("vpc", "vpc-1")):
+        insert_resource(pg, kind, rid)
+        pg.run("INSERT INTO topology_nodes(account_id,id,kind,label,meta,run_id,captured_at,class) "
+               "VALUES('self',:id,:kind,:id,CAST(:meta AS jsonb),'run-1',now(),'infra')",
+               id=f"{kind}:{rid}", kind=kind, meta=json.dumps({"resourceId": rid, "inventoryAccount": "self",
+                                                             "region": REGION, "invType": kind}))
+    pg.run("INSERT INTO topology_nodes(account_id,id,kind,label,meta,run_id,captured_at,class) "
+           "SELECT 'self','a:sg-'||n,'sg','sg','{}'::jsonb,'run-1',now(),'infra' FROM generate_series(1,300) n")
+    edge_columns = "topology_edges(account_id,source,target,rel,confidence,meta,run_id,captured_at,class)"
+    pg.run(f"INSERT INTO {edge_columns} VALUES('self','ec2:i-0123456789abcdef0','vpc:vpc-1','infra:in_vpc',"
+           "'observed','{}','run-1',now(),'infra')")
+    pg.run(f"INSERT INTO {edge_columns} SELECT 'self','a:sg-'||n,'vpc:vpc-1','infra:belongs_to_vpc','observed',"
+           "'{}'::jsonb,'run-1',now(),'infra' FROM generate_series(1,300) n")
+    pg.run(f"INSERT INTO {edge_columns} SELECT 'self','a:sg-'||n,'a:sg-'||(n+1),'infra:sg_allows','observed',"
+           "'{\"via\":[\"ingress\"],\"rules\":[\"tcp:443\"]}'::jsonb,'run-1',now(),'infra' FROM generate_series(1,299) n")
+    found = bundle()
+    discovery._read_inventory(pg, found, Budget(), "self")
+    discovery._read_graph(pg, found, Budget(), "self")
+    assert not found["degraded"]
+    assert "graph_cap" in found["incomplete"]
+    relations = [e["facts"]["relation"] for e in found["evidence"] if e.get("source") == "stored_graph"]
+    assert "infra:in_vpc" in relations

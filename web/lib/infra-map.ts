@@ -14,6 +14,8 @@ export interface MapNode {
   sub?: string;
   badge?: string;
   status?: 'ok' | 'warn' | 'bad' | 'neutral';
+  /** Names a subnet whose row was not loaded (e.g. a capped page): drawn under its VPC instead. */
+  subnetUnresolved?: boolean;
   meta: Record<string, unknown>; // searchable extras (ids, IPs, types)
 }
 export interface MapEdge { source: string; target: string }
@@ -21,21 +23,27 @@ export interface MapGraph { nodes: MapNode[]; edges: MapEdge[] }
 
 export interface InvRow { resource_id: string; account_id?: string | null; region: string | null; data: Record<string, unknown> }
 
+const str = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const ACCOUNT = /^\d{12}$/;
+const collector = (r: InvRow) => r.account_id ?? 'self';
+
 /** Node id scoped by account+region — inventory_resources' key is (type, account, region, id). */
 export function invNodeId(kind: MapKind, r: InvRow): string {
-  return `${kind}:${r.account_id ?? 'self'}/${r.region ?? ''}/${r.resource_id}`;
+  return `${kind}:${collector(r)}/${r.region ?? ''}/${r.resource_id}`;
 }
-
-export interface TgwAttachmentLite { tgwId: string; resourceType: string; resourceId: string; state?: string }
+/** Shared network resources (VPC, subnet, TGW) are keyed by their owner, so a RAM-shared one
+ *  listed by both the owner and a participant is one node. Rows without an owner id keep the collector. */
+export function ownedNodeId(kind: 'vpc' | 'subnet' | 'tgw', r: InvRow): string {
+  const owner = str(r.data.owner_id);
+  return `${kind}:${ACCOUNT.test(owner) ? owner : collector(r)}/${r.region ?? ''}/${r.resource_id}`;
+}
 
 export interface InfraMapInput {
   igw: InvRow[]; tgw: InvRow[]; vpc: InvRow[]; subnet: InvRow[];
   ec2: InvRow[]; alb: InvRow[]; nlb: InvRow[]; rds: InvRow[]; nat: InvRow[];
-  /** VPC attachments from GET /api/tgw?ids=… (live) — optional; absent → TGW nodes render edge-less. */
-  tgwAttachments?: TgwAttachmentLite[];
+  /** Synced transit_gateway_attachment rows of the selected scope; absent → TGW nodes render edge-less. */
+  tgwAttachment?: InvRow[];
 }
-
-const str = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
 
 const EC2_STATUS: Record<string, MapNode['status']> = {
   running: 'ok', stopped: 'warn', terminated: 'bad', 'shutting-down': 'bad',
@@ -52,19 +60,22 @@ function lbSubnets(data: Record<string, unknown>): string[] {
 
 export function buildInfraMap(input: InfraMapInput): MapGraph {
   const nodes: MapNode[] = [];
-  const edges: MapEdge[] = [];
-  const scopeKey = (r: InvRow, raw: string) => `${r.account_id ?? 'self'}|${r.region ?? ''}|${raw}`;
-  // raw AWS id, scoped to the row's own account+region → node id
-  const vpcNode = new Map(input.vpc.map((r) => [scopeKey(r, r.resource_id), invNodeId('vpc', r)]));
-  const subnetNode = new Map(input.subnet.map((r) => [scopeKey(r, r.resource_id), invNodeId('subnet', r)]));
+  const edgeList: MapEdge[] = [];
+  const edgeKeys = new Set<string>();
+  const edges = {
+    push(e: MapEdge) {
+      const k = `${e.source}->${e.target}`;
+      if (!edgeKeys.has(k)) { edgeKeys.add(k); edgeList.push(e); }
+    },
+  };
+  const nodeIds = new Set<string>();
+  /** One node per owner-qualified id: the first copy (sorted) wins and later copies are dropped. */
+  const pushNode = (n: MapNode) => { if (!nodeIds.has(n.id)) { nodeIds.add(n.id); nodes.push(n); } };
+  const scopeKey = (r: InvRow, raw: string) => `${collector(r)}|${r.region ?? ''}|${raw}`;
+  // raw AWS id, scoped to the collecting account+region → owner-qualified node id
+  const vpcNode = new Map(input.vpc.map((r) => [scopeKey(r, r.resource_id), ownedNodeId('vpc', r)]));
+  const subnetNode = new Map(input.subnet.map((r) => [scopeKey(r, r.resource_id), ownedNodeId('subnet', r)]));
   const subnetVpc = new Map(input.subnet.map((r) => [scopeKey(r, r.resource_id), str(r.data.vpc_id)]));
-  // raw VPC id → node ids across all scopes (TGW attachments carry no account/region)
-  const vpcByRaw = new Map<string, string[]>();
-  for (const r of input.vpc) {
-    const list = vpcByRaw.get(r.resource_id) ?? [];
-    list.push(invNodeId('vpc', r));
-    vpcByRaw.set(r.resource_id, list);
-  }
   const label = (r: InvRow) => str(r.data.name) || r.resource_id;
   const byKey = <T>(key: (x: T) => string) => (a: T, b: T) => key(a).localeCompare(key(b));
 
@@ -78,29 +89,37 @@ export function buildInfraMap(input: InfraMapInput): MapGraph {
     }
   }
   for (const r of [...input.tgw].sort(byKey(label))) {
-    nodes.push({
-      id: invNodeId('tgw', r), kind: 'tgw', column: 0, label: label(r),
+    pushNode({
+      id: ownedNodeId('tgw', r), kind: 'tgw', column: 0, label: label(r),
       sub: str(r.data.description) || r.resource_id,
       status: str(r.data.state) === 'available' ? 'ok' : 'warn', meta: r.data,
     });
   }
-  for (const a of input.tgwAttachments ?? []) {
-    if (a.resourceType !== 'vpc') continue;
+  // TGW → VPC from synced attachment rows of every collecting account. Both ends carry owner ids,
+  // so a shared TGW or VPC resolves to its one node; a record seen by owner and member dedupes by id
+  // and copies naming different ends are withheld rather than guessed.
+  const attached = new Map<string, MapEdge | null>();
+  for (const a of input.tgwAttachment ?? []) {
+    const d = a.data;
+    if (str(d.attached_resource_type) !== 'vpc') continue;
     // Only an 'available' attachment is live connectivity (allowlist — pending/initiating/
     // pendingAcceptance/failed/deleting must not render as an existing edge). A row with no
     // state field (older/partial sources) keeps drawing — unknown ≠ known-dead.
-    if (a.state && a.state !== 'available') continue;
-    const matches = vpcByRaw.get(a.resourceId) ?? [];
-    if (matches.length !== 1) continue; // 0 = unknown vpc, >1 = ambiguous across scopes — never guess
-    for (const t of [...input.tgw]) {
-      if (t.resource_id === a.tgwId) edges.push({ source: invNodeId('tgw', t), target: matches[0] });
-    }
+    if (d.state && str(d.state) !== 'available') continue;
+    const tgwId = str(d.transit_gateway_id), vpcId = str(d.attached_resource_id);
+    if (!tgwId || !vpcId) continue;
+    const own = (v: unknown) => (ACCOUNT.test(str(v)) ? str(v) : collector(a));
+    const edge = { source: `tgw:${own(d.transit_gateway_owner_id)}/${a.region ?? ''}/${tgwId}`,
+      target: `vpc:${own(d.resource_owner_id)}/${a.region ?? ''}/${vpcId}` };
+    const prior = attached.get(a.resource_id);
+    if (prior === undefined) attached.set(a.resource_id, edge);
+    else if (prior && (prior.source !== edge.source || prior.target !== edge.target)) attached.set(a.resource_id, null);
   }
 
   // ── column 1: VPC ──────────────────────────────────────────────────────
   for (const r of [...input.vpc].sort(byKey(label))) {
-    nodes.push({
-      id: invNodeId('vpc', r), kind: 'vpc', column: 1, label: label(r),
+    pushNode({
+      id: ownedNodeId('vpc', r), kind: 'vpc', column: 1, label: label(r),
       sub: `${str(r.data.cidr_block)} · ${r.resource_id}`,
       badge: r.data.is_default === true ? 'default' : undefined, status: 'neutral', meta: r.data,
     });
@@ -110,14 +129,17 @@ export function buildInfraMap(input: InfraMapInput): MapGraph {
   const subnetSort = (r: InvRow) => `${str(r.data.vpc_id)}|${str(r.data.availability_zone)}|${label(r)}`;
   for (const r of [...input.subnet].sort(byKey(subnetSort))) {
     const pub = r.data.map_public_ip_on_launch === true;
-    nodes.push({
-      id: invNodeId('subnet', r), kind: 'subnet', column: 2, label: label(r),
+    pushNode({
+      id: ownedNodeId('subnet', r), kind: 'subnet', column: 2, label: label(r),
       sub: str(r.data.cidr_block),
       badge: [str(r.data.availability_zone), pub ? 'auto-public-ip' : ''].filter(Boolean).join(' · '),
       status: 'neutral', meta: r.data,
     });
     const v = vpcNode.get(scopeKey(r, str(r.data.vpc_id)));
-    if (v) edges.push({ source: v, target: invNodeId('subnet', r) });
+    if (v) edges.push({ source: v, target: ownedNodeId('subnet', r) });
+  }
+  for (const e of [...attached.values()].sort((x, y) => `${x?.source}${x?.target}`.localeCompare(`${y?.source}${y?.target}`))) {
+    if (e && nodeIds.has(e.source) && nodeIds.has(e.target)) edges.push(e);
   }
 
   // ── column 3: Compute (EC2 · ALB · NLB · RDS; sorted by vpc, subnet, kind, name) ──
@@ -146,11 +168,14 @@ export function buildInfraMap(input: InfraMapInput): MapGraph {
       node.status = str(d.status) === 'available' ? 'ok' : 'warn';
     }
     nodes.push(node);
-    let linked = false;
+    let linked = false, missing = false;
     for (const s of c.subnets) {
       const sn = subnetNode.get(scopeKey(c.r, s));
-      if (sn) { edges.push({ source: sn, target: id }); linked = true; }
+      if (sn) { edges.push({ source: sn, target: id }); linked = true; } else missing = true;
     }
+    // A resource naming a subnet we did not load is drawn under the subnets that did load (or its
+    // VPC when none did), and says so: a multi-subnet load balancer can lose only some of them.
+    if (missing) markUnresolved(node);
     if (!linked) {
       const v = vpcNode.get(scopeKey(c.r, c.vpc));
       if (v) edges.push({ source: v, target: id });
@@ -161,20 +186,27 @@ export function buildInfraMap(input: InfraMapInput): MapGraph {
   const natSort = (r: InvRow) => `${str(r.data.vpc_id)}|${str(r.data.subnet_id)}|${r.resource_id}`;
   for (const r of [...input.nat].sort(byKey(natSort))) {
     const id = invNodeId('nat', r);
-    nodes.push({
+    const node: MapNode = {
       id, kind: 'nat', column: 4, label: label(r), sub: r.resource_id,
       status: str(r.data.state) === 'available' ? 'ok' : 'warn', meta: r.data,
-    });
+    };
+    nodes.push(node);
     const sn = subnetNode.get(scopeKey(r, str(r.data.subnet_id)));
     if (sn) edges.push({ source: sn, target: id });
     else {
+      if (str(r.data.subnet_id)) markUnresolved(node);
       const v = vpcNode.get(scopeKey(r, str(r.data.vpc_id)));
       if (v) edges.push({ source: v, target: id });
     }
   }
 
-  return { nodes, edges };
+  return { nodes, edges: edgeList };
 }
+
+const markUnresolved = (node: MapNode) => {
+  node.subnetUnresolved = true;
+  node.badge = [node.badge, 'subnet-unresolved'].filter(Boolean).join(' · ');
+};
 
 /** Selected node + transitive ancestors + transitive descendants (siblings stay out). */
 export function highlightClosure(graph: MapGraph, selectedId: string): Set<string> {

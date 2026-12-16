@@ -46,6 +46,7 @@ const HILITE = '#D13212';
 
 const relLabel: Record<string, string> = {
   'infra:in_vpc': 'in vpc', 'infra:in_subnet': 'in subnet', 'infra:uses_sg': 'uses sg',
+  'infra:belongs_to_vpc': 'belongs to vpc', 'infra:sg_allows': 'sg allows',
 };
 
 const LEGEND: { kind: string; label: string }[] = [

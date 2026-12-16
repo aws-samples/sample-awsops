@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { rebuildGraph, rebuildInfraGraph } from './graph-store';
+import { rebuildGraph, rebuildInfraGraph, fitInfraGraph, GRAPH_LIMITS } from './graph-store';
 import { INFRA_TYPES } from './graph-inventory';
 
 // ADR-010[legacy 043] Step 1 — Task 1: the topology_graph migration exists and declares the expected shape.
@@ -192,6 +192,74 @@ describe('rebuildInfraGraph', () => {
     const res = await rebuildInfraGraph(pool as never, 'RUNI2');
     expect(res.nodes).toBe(0);
     expect(calls.some((s) => s.includes('DELETE FROM topology_'))).toBe(false);
+  });
+});
+
+describe('infra optional families and the publication bound', () => {
+  const node = (id: string, kind = 'ec2') => ({ id, kind });
+  const edge = (source: string, target: string, rel: string) => ({ source, target, rel });
+  const placement = (n: number) => Array.from({ length: n }, (_, i) => edge(`ec2:i-${i}`, 'vpc:v', 'infra:in_vpc'));
+
+  it('returns a graph that already fits unchanged', () => {
+    const graph = { nodes: [node('vpc:v', 'vpc')], edges: [...placement(3), edge('sg:a', 'sg:b', 'infra:sg_allows')] };
+    expect(fitInfraGraph(graph)).toEqual({ ...graph, omitted: [] });
+  });
+
+  it('drops SG-reference edges first, then structural VPC edges, never placement', () => {
+    const sgAllows = Array.from({ length: 3000 }, (_, i) => edge(`sg:a${i}`, 'sg:b', 'infra:sg_allows'));
+    const structure = Array.from({ length: 2000 }, (_, i) => edge(`subnet:s${i}`, 'vpc:v', 'infra:belongs_to_vpc'));
+    const onlySg = fitInfraGraph({ nodes: [], edges: [...placement(6000), ...sgAllows] });
+    expect(onlySg.omitted).toEqual(['sg_allows']);
+    expect(onlySg.edges).toHaveLength(6000);
+    const both = fitInfraGraph({ nodes: [], edges: [...placement(7000), ...sgAllows, ...structure] });
+    expect(both.omitted).toEqual(['sg_allows', 'vpc_structure']);
+    expect(both.edges.every(e => e.rel === 'infra:in_vpc')).toBe(true);
+  });
+
+  it('drops placement-enrichment nodes and their edges last', () => {
+    const nodes = [...Array.from({ length: 3900 }, (_, i) => node(`ec2:i-${i}`)),
+      ...Array.from({ length: 200 }, (_, i) => node(`opensearch:d${i}`, 'opensearch'))];
+    const edges = [edge('opensearch:d0', 'vpc:v', 'infra:in_vpc'), ...placement(2)];
+    const fitted = fitInfraGraph({ nodes, edges });
+    // The graph had no SG-reference or structural edges, so only the enrichment family is reported.
+    expect(fitted.omitted).toEqual(['placement_enrichment']);
+    expect(fitted.nodes).toHaveLength(3900);
+    expect(fitted.edges).toEqual(placement(2));
+  });
+
+  it('publishes the placement graph instead of withholding it when SG references overflow the bound', async () => {
+    // 100 groups that each admit every other group: 9,900 directed SG-reference edges.
+    const ids = Array.from({ length: 100 }, (_, i) => `sg-${String(i).padStart(3, '0')}`);
+    const inv = [{ resource_type: 'vpc', resource_id: 'vpc-1', region: 'r', data: { owner_id: '111111111111' } },
+      ...ids.map(id => ({ resource_type: 'security_group', resource_id: id, region: 'r', data: {
+        group_id: id, vpc_id: 'vpc-1', owner_id: '111111111111',
+        ip_permissions: [{ IpProtocol: 'tcp', FromPort: 443, ToPort: 443,
+          UserIdGroupPairs: ids.filter(peer => peer !== id).map(peer => ({ GroupId: peer, UserId: '111111111111' })) }],
+      } }))];
+    expect(ids.length * (ids.length - 1)).toBeGreaterThan(GRAPH_LIMITS.edges);
+    const { pool, client } = mockPool(inv);
+    const res = await rebuildInfraGraph(pool as never, 'FIT_INFRA');
+    expect(res.reasons).not.toContain('graph_limit');
+    expect(res.published).toBe(1);
+    const edges = client.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO topology_edges'))
+      .flatMap(([, params]) => JSON.parse(String(params?.[3])));
+    expect(edges.some(e => e.rel === 'infra:sg_allows')).toBe(false);
+    expect(edges.filter(e => e.rel === 'infra:belongs_to_vpc')).toHaveLength(100);
+  });
+
+  it('writes SG-reference rule labels as infra edge metadata', async () => {
+    const inv = [{ resource_type: 'vpc', resource_id: 'vpc-1', region: 'r', data: {} },
+      { resource_type: 'security_group', resource_id: 'sg-a', region: 'r', data: { group_id: 'sg-a', vpc_id: 'vpc-1' } },
+      { resource_type: 'security_group', resource_id: 'sg-b', region: 'r', data: { group_id: 'sg-b', vpc_id: 'vpc-1',
+        ip_permissions: [{ IpProtocol: 'tcp', FromPort: 5432, ToPort: 5432, UserIdGroupPairs: [{ GroupId: 'sg-a' }] }] } }];
+    const { pool, client } = mockPool(inv);
+    await rebuildInfraGraph(pool as never, 'META_INFRA');
+    const insert = client.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO topology_edges'));
+    expect(String(insert?.[0])).toContain('meta=EXCLUDED.meta');
+    const edges = JSON.parse(String(insert?.[1]?.[3]));
+    expect(edges.find((e: { rel: string }) => e.rel === 'infra:sg_allows')).toMatchObject({
+      source: 'sg:@self:r:sg-a', target: 'sg:@self:r:sg-b', meta: { via: ['ingress'], rules: ['tcp:5432'] },
+    });
   });
 });
 

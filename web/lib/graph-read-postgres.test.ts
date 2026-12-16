@@ -518,6 +518,23 @@ describe.skipIf(!socket)('graph read contract on disposable PostgreSQL', () => {
     expect(body.collection).toMatchObject({ readStatus: 'partial', readTruncated: true });
   });
 
+  it('keeps placement edges ahead of infra context edges when the edge read is capped', async () => {
+    await pool.query('TRUNCATE topology_nodes, topology_edges');
+    // 100 groups that each admit every other one (9,900 SG-reference edges sorting before the endpoint).
+    await pool.query(`INSERT INTO topology_nodes(account_id,id,kind,label,class,run_id)
+      SELECT 'self','sg:sg-'||lpad(i::text,3,'0'),'sg','sg','infra','read-fixture' FROM generate_series(1,100) i
+      UNION ALL SELECT 'self','vpc:vpc-1','vpc','vpc','infra','read-fixture'
+      UNION ALL SELECT 'self','vpc_endpoint:vpce-1','vpc_endpoint','vpce','infra','read-fixture'`);
+    await pool.query(`INSERT INTO topology_edges(account_id,source,target,rel,class,run_id)
+      SELECT 'self','sg:sg-'||lpad(a::text,3,'0'),'sg:sg-'||lpad(b::text,3,'0'),'infra:sg_allows','infra','read-fixture'
+        FROM generate_series(1,100) a, generate_series(1,100) b WHERE a<>b
+      UNION ALL SELECT 'self','vpc_endpoint:vpce-1','vpc:vpc-1','infra:in_vpc','infra','read-fixture'`);
+    const body = await (await GET(new Request('http://localhost/api/graph?class=infra'))).json();
+    expect(body.edges).toHaveLength(8000);
+    expect(body.edges).toContainEqual(expect.objectContaining({ source: 'vpc_endpoint:vpce-1', rel: 'infra:in_vpc' }));
+    expect(body.collection).toMatchObject({ readTruncated: true });
+  });
+
   it('retains the requested root when a reachable subgraph exceeds the node cap', async () => {
     await pool.query(`INSERT INTO topology_nodes(account_id,id,kind,label,class,run_id)
       SELECT 'self',CASE WHEN i=1 THEN 'zz:root' WHEN i<=18 THEN 'z:near:'||i WHEN i<=307 THEN 'm:mid:'||i ELSE 'a:far:'||i END,'vpc','node','infra','read-fixture'
