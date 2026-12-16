@@ -687,8 +687,8 @@ The host's service graph is available at `/topology?lens=service` when the pilot
    | Exit | Meaning | Operator action |
    |---|---|---|
    | 0 | Confirmed inputs and publication, or reuse of the same head | Record snapshot ID and clocks. |
-   | 2 | Partial publication | Inspect source gaps and the reported numbers of omitted entities and relations. |
-   | 1 | Publication failed | Check the bundle, database role and schema, then retry with a fresh read. |
+   | 2 | Partial publication | Inspect source gaps and the reported numbers of omitted entities and relations. `inventory:ecs_membership_unverified` means running service tasks were not linked because their cluster ARN does not name the host account and region. |
+   | 1 | Publication failed, or `HOST_ACCOUNT_ID` is missing or not a 12-digit account ID (`publisher_host_account_required`) | Check the bundle, database role, schema and host account, then retry with a fresh read. |
 
 4. Verify schema, reader secret, Lambda, Web and gateway compatibility. Then follow [Dev pilot switch](#dev-pilot-switch) and compare the snapshot ID, a dependency and a source gap between the authenticated Web view and inventory-read Data API response.
 5. To disable the pilot, turn off the feature flag and stop manual publication. Disabled authenticated requests for the service class return 404 before a graph read.

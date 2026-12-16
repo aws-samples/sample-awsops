@@ -1,5 +1,8 @@
 // Shared wire contract. All IDs are scoped to the trusted host storage partition.
 export const SERVICE_SCOPE = 'self:all-regions:include-global';
+/** Gaps every publication carries until NFM and live Kubernetes ownership are collected. They describe
+ *  permanent coverage limits, not a failed source, so readers classify only the remaining gaps as degraded. */
+export const BASELINE_SNAPSHOT_GAPS: readonly string[] = ['nfm:not_collected', 'kubernetes:live_ownership_unavailable'];
 export type Layer = 'trace' | 'flow' | 'infra' | 'inventory';
 export interface Manifest {
   source: Layer;

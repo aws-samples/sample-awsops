@@ -195,6 +195,19 @@ function lambdaArnFromIntegration(uri: string): string | null {
   return parts.length > 7 ? parts.slice(0, 7).join(':') : a;
 }
 
+/** Display label of an API GW integration that resolves to no synced node: a URL's host, an ELB listener's LB name,
+ *  an ARN's service + last resource segment (never query strings or credentials), else the integration type. */
+function integrationLabel(uri: string, type: string): string {
+  const listener = uri.match(/^arn:aws[^:]*:elasticloadbalancing:[^:]*:[^:]*:listener\/(?:app|net)\/([^/]+)\//i);
+  if (listener) return `elasticloadbalancing:${listener[1]}`;
+  if (/^arn:/i.test(uri)) {
+    const parts = uri.split(':'), resource = parts.slice(5).join(':');
+    return `${parts[2] || 'arn'}:${(resource.split('/').pop() || resource).slice(0, 128)}`;
+  }
+  try { if (/^https?:\/\//i.test(uri)) return new URL(uri).host; } catch { /* not a URL */ }
+  return type || 'integration';
+}
+
 /** An ELBv2 LISTENER arn → the load-balancer arn (':listener/'→':loadbalancer/', drop the listener
  *  id segment), else null. Guarded: only transforms a real listener ARN (never an arbitrary uri). */
 function lbArnFromListener(uri: string): string | null {
@@ -245,6 +258,7 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
   const targetMembers: NonNullable<FlowGraph['targetMembers']> = {};
   const ids = new Set<string>();
   const edgeIds = new Set<string>();
+  const edgeById = new Map<string, FlowEdge>(); // O(1) lookup for label/origin merges and TG rule attachment
 
   const addNode = (id: string, kind: FlowKind, label: string, meta?: Record<string, unknown>) => {
     if (id.endsWith(':') || ids.has(id)) return; // skip empty resource_id + dedup
@@ -257,7 +271,7 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
     if (!ids.has(source) || !ids.has(target)) return; // both endpoints must be real nodes
     const id = `${source}->${target}`;
     if (edgeIds.has(id)) {
-      const e = (label || originId) ? edges.find((x) => x.id === id) : undefined;
+      const e = (label || originId) ? edgeById.get(id) : undefined;
       if (e && label) e.label = e.label ? `${e.label} | ${label}` : label;
       if (e && originId && !e.originIds?.includes(originId)) e.originIds = [...(e.originIds ?? []), originId];
       if (e && originId) {
@@ -267,8 +281,10 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
       return;
     }
     edgeIds.add(id);
-    edges.push({ id, source, target, confidence, ...(label ? { label } : {}),
-      ...(originId ? { originIds: [originId], originConfidence: { [originId]: confidence } } : {}) });
+    const edge: FlowEdge = { id, source, target, confidence, ...(label ? { label } : {}),
+      ...(originId ? { originIds: [originId], originConfidence: { [originId]: confidence } } : {}) };
+    edges.push(edge);
+    edgeById.set(id, edge);
   };
 
   // 1) nodes first so edge endpoint checks resolve.
@@ -284,7 +300,12 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
   }
   for (const a of input.alb ?? []) addNode(lbId('alb', a), 'alb', str(a.dns_name) || str(a.resource_id), { row: a, invType: 'alb' });
   for (const n of input.nlb ?? []) addNode(lbId('nlb', n), 'nlb', str(n.dns_name) || str(n.resource_id), { row: n, invType: 'nlb' });
-  for (const w of input.waf ?? []) addNode(`waf:${str(w.resource_id)}`, 'waf', str(w.resource_id), { row: w, invType: 'waf' });
+  // WAF inventory is keyed by ACL name, which repeats across accounts/regions (one IaC module per account). A name
+  // shared by several synced ACLs is keyed by each ACL's ARN instead, so every CloudFront links its own ACL.
+  const wafNames = new Map<string, number>();
+  for (const w of input.waf ?? []) wafNames.set(str(w.resource_id), (wafNames.get(str(w.resource_id)) ?? 0) + 1);
+  const wafId = (w: Row) => `waf:${(wafNames.get(str(w.resource_id)) ?? 0) > 1 && w.arn ? str(w.arn) : str(w.resource_id)}`;
+  for (const w of input.waf ?? []) addNode(wafId(w), 'waf', str(w.resource_id), { row: w, invType: 'waf' });
   for (const t of input.tg ?? []) addNode(`tg:${str(t.resource_id)}`, 'tg', str(t.target_group_name) || str(t.resource_id), { targetType: str(t.target_type), row: t, invType: 'target_group' });
   for (const a of input.apigatewayv2_api ?? []) addNode(`apigw:${str(a.resource_id)}`, 'apigw', str(a.name) || str(a.resource_id), { row: a, invType: 'apigatewayv2_api' });
 
@@ -300,7 +321,9 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
     if (n.dns_name) lbByDns.set(str(n.dns_name).toLowerCase(), lbId('nlb', n));
     if (n.arn) lbByArn.set(str(n.arn), lbId('nlb', n));
   }
-  for (const w of input.waf ?? []) if (w.arn) wafByArn.set(str(w.arn), `waf:${str(w.resource_id)}`);
+  for (const w of input.waf ?? []) if (w.arn) wafByArn.set(str(w.arn), wafId(w));
+  const lbLabelByArn = new Map<string, string>(); // lb arn → display label (dns_name, else name)
+  for (const lb of [...(input.alb ?? []), ...(input.nlb ?? [])]) if (lb.arn) lbLabelByArn.set(str(lb.arn), str(lb.dns_name) || str(lb.resource_id));
 
   // Backend resolution (Spec 1 slice): instance targets → EC2 name, lambda targets → function name.
   // (ip targets → ECS task / EKS deployment is Spec 2 — needs ENI/pod-IP data not synced here.)
@@ -541,22 +564,31 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
     return cur === domain ? null : cur; // terminated outside the map; null if nothing resolved
   };
 
-  // 2) Route53 → CloudFront / LB. Records are the true front door (custom domain). Match the
-  // record's alias target (or the record name itself) to a CF distribution domain/alias or an
-  // LB dns_name. Records that resolve to nothing we track are skipped (no orphan DNS clutter).
+  // 2) Route53 → CloudFront / LB. Records are the true front door (custom domain). A record's own target is its
+  // ALIAS target, else its CNAME value (`records[]`); it links to the CF distribution domain or LB dns_name it names,
+  // else (dashed, DNS-chain-derived) to the one the public alias chain from that target ends at. Only a record with
+  // no target of its own falls back to its name being a CF custom-domain alias: a record that names another target
+  // routes there, not to the distribution that merely lists the name. Records that resolve to nothing we track are
+  // skipped (no orphan DNS clutter).
+  const trackedDns = (d: string) => cfByDomain.get(d) || lbByDns.get(d);
   for (const r of input.route53 ?? []) {
     const aliasT = (r.alias_target && typeof r.alias_target === 'object') ? (r.alias_target as Row) : {};
-    const targetDns = dns(aliasT.DNSName);          // ALIAS records: where the name points
+    const recs = arr(r.records);
+    const cname = recs.length ? (typeof recs[0] === 'string' ? recs[0] : str((recs[0] as Row).Value)) : '';
+    // CF domains carry no dualstack prefix; ELB targets usually do (`dualstack.<lb dns>.`) — bareDns strips it for ELBs only.
+    const own = bareDns(aliasT.DNSName) || bareDns(cname);
     // clean record name (r.resource_id is the composite "name TYPE"); used for label + alias match.
     const recName = dns(r.name) || dns(r.resource_id);
-    const downstream =
-      // CF domains carry no dualstack prefix; ELB ALIAS targets usually do (`dualstack.<lb dns>.`).
-      cfByDomain.get(targetDns) || lbByDns.get(bareDns(aliasT.DNSName)) ||  // alias → CF / LB
-      cfByAlias.get(recName);                                 // record name == a CF custom-domain alias
+    let downstream: string | undefined, confidence: Confidence = 'observed';
+    if (own) {
+      downstream = trackedDns(own);
+      const term = downstream ? null : resolveViaR53(own);
+      if (term && trackedDns(term)) { downstream = trackedDns(term); confidence = 'inferred'; }
+    } else downstream = cfByAlias.get(recName);              // no target of its own: name == a CF custom-domain alias
     if (!downstream) continue;
     const rid = `r53:${str(r.resource_id) || recName}`;
     addNode(rid, 'route53', recName || str(r.resource_id), { recordType: str(r.type), row: r, invType: 'route53' });
-    addEdge(rid, downstream);
+    addEdge(rid, downstream, confidence);
   }
 
   // 3) CloudFront → origins (ALB/NLB by DNS, or unresolved origin node) + CF→WAF.
@@ -648,8 +680,14 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
     if (str(ig.connection_type) === 'VPC_LINK') {
       const derived = lbArnFromListener(uri);
       const id = derived ? lbByArn.get(derived) : undefined;
-      if (id) addEdge(apigwNode, id, 'observed', routeKey);
+      if (id) { addEdge(apigwNode, id, 'observed', routeKey); continue; }
     }
+    // Any other backend (Cloud Map service discovery, an HTTP URL, an unsynced LB listener, an AWS service
+    // integration) is an honest unresolved node, never a silent leaf. Only the URL host / ARN service is kept.
+    const backend = `apigw-backend:${apiId}:${str(ig.resource_id)}`;
+    addNode(backend, 'origin', integrationLabel(uri, str(ig.integration_type)), { unresolved: true,
+      integrationType: str(ig.integration_type), ...(str(ig.connection_type) ? { connectionType: str(ig.connection_type) } : {}) });
+    addEdge(apigwNode, backend, 'observed', routeKey);
   }
 
   // 4) ALB/NLB → TG (via load_balancer_arns) and TG → targets (target_health_descriptions).
@@ -662,12 +700,12 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
       const rules: FlowRule[] | undefined = !lbId ? undefined
         : lbCatchAll.has(lbArn) ? [{ priority: 'default', paths: [], hosts: [], other: true }]
         : unorderedLbs.has(lbArn) ? undefined : rulesByLbTg.get(`${lbArn}|${str(t.resource_id)}`);
-      const e = rules ? edges.find((x) => x.id === `${lbId}->${tgId}`) : undefined;
+      const e = rules ? edgeById.get(`${lbId}->${tgId}`) : undefined;
       if (e && !e.rules) e.rules = rules;
       // A synced TG that forward rules only ever give weight 0 receives no requests (blue/green standby).
       if (lbId && !rules && !lbCatchAll.has(lbArn) && zeroWeightTgs.get(lbArn)?.has(str(t.resource_id))
         && !forwardTgs.get(lbArn)?.has(str(t.resource_id))) {
-        const z = edges.find((x) => x.id === `${lbId}->${tgId}`);
+        const z = edgeById.get(`${lbId}->${tgId}`);
         if (z && !z.rules) z.receivesNothing = true;
       }
     }
@@ -688,7 +726,17 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
       // lambda→function, ip→EKS/ECS workload.
       let key = 'ip', mlabel = targetId, groupLabel = 'targets', resolved = '', meta: Record<string, unknown> = {};
       if (ttype === 'instance') { resolved = ec2ById.has(targetId) ? 'ec2' : ''; key = 'ec2'; mlabel = ec2ById.get(targetId) || targetId; groupLabel = 'EC2 instances'; }
-      else if (ttype === 'lambda') { resolved = lambdaByArn.has(targetId) ? 'lambda' : ''; key = `lambda:${targetId}`; mlabel = lambdaByArn.get(targetId) || targetId; groupLabel = mlabel; }
+      else if (ttype === 'lambda') {
+        // A Lambda target may be registered by alias/version ARN (`…:function:name:live`): resolve the function itself.
+        const fn = lambdaArnFromIntegration(targetId) ?? targetId, qualifier = fn !== targetId ? targetId.slice(fn.length + 1) : '';
+        resolved = lambdaByArn.has(fn) ? 'lambda' : ''; key = `lambda:${targetId}`;
+        mlabel = lambdaByArn.has(fn) ? `${lambdaByArn.get(fn)}${qualifier ? `:${qualifier}` : ''}` : targetId; groupLabel = mlabel;
+      } else if (ttype === 'alb') {
+        // An `alb` target group (NLB in front of an ALB) registers the ALB itself: Target.Id is the ALB ARN.
+        const lbNode = lbByArn.get(targetId);
+        key = `alb:${targetId}`; mlabel = groupLabel = lbLabelByArn.get(targetId) || targetId;
+        if (lbNode) resolved = 'alb'; else meta = { unresolved: true };
+      }
       else if (ttype === 'ip') {
         const scopedPod = input.ipResolved?.[scopedTargetIp(str(t.region), str(t.vpc_id), targetId)];
         const pod = scopedPod !== undefined ? scopedPod : input.ipResolved?.[targetId];
@@ -784,6 +832,8 @@ export function buildFlowGraph(input: FlowInput): FlowGraph {
         const lbNode = lbByArn.get(owner.arn);
         if (lbNode && lbNode !== nodeId) addEdge(nodeId, lbNode);
       }
+      // An `alb`-type target continues into the ALB it registers.
+      if (ttype === 'alb' && g.resolved === 'alb') addEdge(nodeId, lbByArn.get(g.members[0].id)!);
     }
   }
 

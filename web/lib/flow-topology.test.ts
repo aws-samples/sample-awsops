@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { buildFlowGraph, filterFromEntry, TARGET_CAP, type FlowInput } from './flow-topology';
 
 describe('ECS scope from synced attachment and subnet inventory', () => {
@@ -994,5 +994,113 @@ describe('buildFlowGraph — CloudFront origin id on origin edges', () => {
     expect(e).toBeTruthy();
     expect(e).not.toHaveProperty('originIds');
     expect(e).not.toHaveProperty('originConfidence');
+  });
+});
+
+describe('buildFlowGraph — chain hops that used to drop silently', () => {
+  const R = 'ap-northeast-2', A = '123456789012', VPC = 'vpc-a';
+  const albArn = (n: string) => `arn:aws:elasticloadbalancing:${R}:${A}:loadbalancer/app/${n}/1`;
+  const nlbArn = (n: string) => `arn:aws:elasticloadbalancing:${R}:${A}:loadbalancer/net/${n}/1`;
+  const tgArn = (n: string) => `arn:aws:elasticloadbalancing:${R}:${A}:targetgroup/${n}/1`;
+  const alb = (n: string, scheme = 'internet-facing') => ({ resource_id: n, arn: albArn(n), region: R, scheme, dns_name: `${n}-1.${R}.elb.amazonaws.com` });
+  const nlb = (n: string) => ({ resource_id: n, arn: nlbArn(n), region: R, scheme: 'internet-facing', dns_name: `${n}-1.elb.${R}.amazonaws.com` });
+  const tg = (n: string, lb: string, type: string, ids: string[]) => ({ resource_id: tgArn(n), target_group_name: n, target_type: type,
+    region: R, vpc_id: VPC, load_balancer_arns: [lb],
+    target_health_descriptions: ids.map((id) => ({ Target: { Id: id, Port: 80 }, TargetHealth: { State: 'healthy' } })) });
+
+  it('an `alb` target group (NLB in front of an ALB) continues into the ALB it registers', () => {
+    const g = buildFlowGraph({ nlb: [nlb('edge-nlb')], alb: [alb('app-alb', 'internal')],
+      tg: [tg('nlb-to-alb', nlbArn('edge-nlb'), 'alb', [albArn('app-alb')]), tg('app-tg', albArn('app-alb'), 'instance', ['i-0abc'])] });
+    const target = g.nodes.find((n) => n.id === `target:${tgArn('nlb-to-alb')}:alb:${albArn('app-alb')}`)!;
+    expect(target).toMatchObject({ kind: 'target', label: alb('app-alb').dns_name, meta: { resolved: 'alb' } });
+    expect(g.edges.some((e) => e.source === target.id && e.target === `alb:${albArn('app-alb')}`)).toBe(true);
+    expect(filterFromEntry(g, `nlb:${nlbArn('edge-nlb')}`).nodes.some((n) => n.id.startsWith(`target:${tgArn('app-tg')}`))).toBe(true);
+  });
+  it('an `alb` target whose ALB is not synced is an unresolved target, not a raw resolved one', () => {
+    const g = buildFlowGraph({ nlb: [nlb('edge-nlb')], tg: [tg('nlb-to-alb', nlbArn('edge-nlb'), 'alb', [albArn('elsewhere')])] });
+    const target = g.nodes.find((n) => n.kind === 'target')!;
+    expect(target.meta).toMatchObject({ unresolved: true });
+    expect(target.meta).not.toHaveProperty('resolved');
+  });
+
+  it('a Lambda target registered by alias/version ARN resolves to the synced function', () => {
+    const fn = `arn:aws:lambda:${R}:${A}:function:checkout`;
+    const g = buildFlowGraph({ alb: [alb('fn-alb')], tg: [tg('fn-tg', albArn('fn-alb'), 'lambda', [`${fn}:live`])],
+      lambda: [{ resource_id: 'checkout', arn: fn }] });
+    expect(g.nodes.find((n) => n.kind === 'target')).toMatchObject({ label: 'checkout:live', meta: { resolved: 'lambda' } });
+  });
+
+  it('same-named WAF web ACLs in two accounts stay two nodes and each CloudFront links its own', () => {
+    const acl = (acct: string) => ({ resource_id: 'default-acl', name: 'default-acl', region: 'global', account_id: acct,
+      arn: `arn:aws:wafv2:us-east-1:${acct}:global/webacl/default-acl/${acct}` });
+    const cf = (id: string, acct: string) => ({ resource_id: id, account_id: acct, domain_name: `${id}.cloudfront.net`, origins: [], web_acl_id: acl(acct).arn });
+    const g = buildFlowGraph({ waf: [acl('111111111111'), acl('222222222222')], cloudfront: [cf('EA', '111111111111'), cf('EB', '222222222222')] });
+    expect(g.nodes.filter((n) => n.kind === 'waf').map((n) => n.id).sort()).toEqual([`waf:${acl('111111111111').arn}`, `waf:${acl('222222222222').arn}`]);
+    expect(g.edges.find((e) => e.source === 'cf:EB')?.target).toBe(`waf:${acl('222222222222').arn}`);
+    expect(g.nodes.find((n) => n.kind === 'waf')?.label).toBe('default-acl');
+  });
+
+  describe('API Gateway backends that resolve to no synced node', () => {
+    const api = { resource_id: 'abc123', name: 'orders-api', region: R };
+    const ig = (over: Record<string, unknown>) => ({ resource_id: 'i1', api_id: 'abc123', integration_type: 'HTTP_PROXY', ...over });
+    it.each([
+      ['Cloud Map service discovery', { connection_type: 'VPC_LINK', integration_uri: `arn:aws:servicediscovery:${R}:${A}:service/srv-abc` }, 'servicediscovery:srv-abc'],
+      ['an HTTP URL (host only)', { connection_type: 'INTERNET', integration_uri: 'https://user:pw@legacy.partner.example.org/orders?key=s3cr3t' }, 'legacy.partner.example.org'],
+      ['an unsynced LB listener', { connection_type: 'VPC_LINK', integration_uri: `arn:aws:elasticloadbalancing:${R}:${A}:listener/app/gone-alb/1/2` }, 'elasticloadbalancing:gone-alb'],
+    ])('%s → an unresolved backend node', (_, over, label) => {
+      const g = buildFlowGraph({ apigatewayv2_api: [api], apigatewayv2_integration: [ig(over)],
+        apigatewayv2_route: [{ api_id: 'abc123', route_key: 'GET /orders', target: 'integrations/i1' }] });
+      const node = g.nodes.find((n) => n.id === 'apigw-backend:abc123:i1')!;
+      expect(node).toMatchObject({ kind: 'origin', label, meta: { unresolved: true } });
+      expect(JSON.stringify(node)).not.toContain('s3cr3t');
+      expect(g.edges.find((e) => e.source === 'apigw:abc123')).toMatchObject({ target: node.id, label: 'GET /orders' });
+    });
+    it('a VPC link to a synced LB listener still links the LB (no extra node)', () => {
+      const g = buildFlowGraph({ alb: [alb('in-alb', 'internal')], apigatewayv2_api: [api],
+        apigatewayv2_integration: [ig({ connection_type: 'VPC_LINK', integration_uri: `arn:aws:elasticloadbalancing:${R}:${A}:listener/app/in-alb/1/9` })] });
+      expect(g.edges.map((e) => e.target)).toEqual([`alb:${albArn('in-alb')}`]);
+      expect(g.nodes.some((n) => n.id.startsWith('apigw-backend:'))).toBe(false);
+    });
+  });
+
+  describe('Route53 entry records', () => {
+    const cf = { resource_id: 'E1', domain_name: 'd1.cloudfront.net', aliases: { Items: ['app.example.com'] }, origins: [] };
+    const rec = (name: string, over: Record<string, unknown>) => ({ resource_id: `Z1 ${name}. A `, name: `${name}.`, type: 'A', private_zone: false, ...over });
+    it('a CNAME to a synced ALB is an entry', () => {
+      const a = alb('web-alb');
+      const g = buildFlowGraph({ alb: [a], route53: [rec('www.example.com', { type: 'CNAME', records: [a.dns_name] })] });
+      expect(g.edges).toEqual([expect.objectContaining({ source: 'r53:Z1 www.example.com. A ', target: `alb:${a.arn}`, confidence: 'observed' })]);
+    });
+    it('an alias to another record is followed along the public chain (dashed: DNS-chain-derived)', () => {
+      const g = buildFlowGraph({ cloudfront: [cf], route53: [rec('www.example.com', { alias_target: { DNSName: 'app.example.com.' } }),
+        rec('app.example.com', { alias_target: { DNSName: 'd1.cloudfront.net.' } })] });
+      expect(g.edges.find((e) => e.source === 'r53:Z1 www.example.com. A ')).toMatchObject({ target: 'cf:E1', confidence: 'inferred' });
+      expect(g.edges.find((e) => e.source === 'r53:Z1 app.example.com. A ')).toMatchObject({ target: 'cf:E1', confidence: 'observed' });
+    });
+    it('a record that aliases an unsynced LB never links the CloudFront that lists its name as an alias', () => {
+      const g = buildFlowGraph({ cloudfront: [cf], route53: [rec('app.example.com', { alias_target: { DNSName: `dualstack.old-alb-9.${R}.elb.amazonaws.com.` } })] });
+      expect(g.nodes.some((n) => n.kind === 'route53')).toBe(false);
+      expect(g.edges).toEqual([]);
+    });
+    it('a record with no target of its own still falls back to its name being a CF alias', () => {
+      const g = buildFlowGraph({ cloudfront: [cf], route53: [rec('app.example.com', {})] });
+      expect(g.edges.find((e) => e.source.startsWith('r53:'))?.target).toBe('cf:E1');
+    });
+  });
+
+  it('attaching listener rules does not scan the edge list once per target group', () => {
+    const N = 300, albs: Record<string, unknown>[] = [], tgs: Record<string, unknown>[] = [], rules: Record<string, unknown>[] = [];
+    for (let i = 0; i < N; i++) {
+      albs.push(alb(`lb${i}`));
+      tgs.push(tg(`t${i}`, albArn(`lb${i}`), 'instance', ['i-1']));
+      rules.push({ load_balancer_arn: albArn(`lb${i}`), listener_arn: `${albArn(`lb${i}`)}/l`, priority: '1',
+        conditions: [{ Field: 'path-pattern', Values: ['/a/*'] }], actions: [{ Type: 'forward', TargetGroupArn: tgArn(`t${i}`) }] });
+    }
+    const find = vi.spyOn(Array.prototype, 'find');
+    try {
+      const g = buildFlowGraph({ alb: albs, tg: tgs, alb_listener_rule: rules });
+      expect(g.edges.filter((e) => e.rules?.length)).toHaveLength(N);
+      expect(find.mock.calls.length).toBeLessThan(N / 10); // was ≥ N: one linear edge scan per TG edge
+    } finally { find.mockRestore(); }
   });
 });

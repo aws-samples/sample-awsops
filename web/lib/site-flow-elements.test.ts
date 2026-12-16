@@ -270,3 +270,16 @@ describe('real cytoscape + fcose (headless)', () => {
     cy.destroy();
   });
 });
+
+describe('unresolved hops', () => {
+  it('an unresolved leaf carries the `unresolved` class and the stylesheet styles it apart from evidence dashes', () => {
+    const f = flow();
+    f.nodes = f.nodes.map((n) => (n.id === 'lonely' ? { ...n, unresolved: true as const } : n));
+    const els = buildSiteElements(f, initialExpanded(f));
+    expect(String(els.find((e) => e.data.id === 'lonely')?.classes).split(' ')).toContain('unresolved');
+    expect(String(els.find((e) => e.data.id === 'tg1')?.classes).split(' ')).not.toContain('unresolved');
+    const palette = readSitePalette(() => '');
+    const rule = buildSiteStyle(palette).find((r) => (r as { selector: string }).selector === 'node.unresolved');
+    expect((rule as { style: Record<string, unknown> } | undefined)?.style['border-style']).toBe('dotted');
+  });
+});

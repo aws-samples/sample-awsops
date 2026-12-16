@@ -299,6 +299,62 @@ describe.skipIf(!socket)('inventory graph publication on PostgreSQL', () => {
       expect((await read(green.id)).relations).toEqual([]);
     } finally { if(original===undefined) delete process.env.HOST_ACCOUNT_ID; else process.env.HOST_ACCOUNT_ID=original; }
   });
+  it('keeps one entity per AWS resource after the flow and infra graphs age past their freshness window', async () => {
+    const region='us-east-1';
+    const rows:[string,string,Record<string,unknown>][]=[
+      ['vpc','vpc-1',{}],
+      ['alb','web',{arn:'arn:aws:elasticloadbalancing:us-east-1:111111111111:loadbalancer/app/web/1',dns_name:'web.example.test',vpc_id:'vpc-1'}],
+      ['lambda','worker',{arn:'arn:aws:lambda:us-east-1:111111111111:function:worker',vpc_id:'vpc-1',subnet_ids:['subnet-1']}],
+      ['subnet','subnet-1',{vpc_id:'vpc-1'}],
+    ];
+    for (const [type,id,data] of rows)
+      await pool.query(`INSERT INTO inventory_resources(resource_type,resource_id,account_id,region,data,captured_at)
+        VALUES ($1,$2,'self',$3,$4::jsonb,$5)`,[type,id,region,JSON.stringify(data),recent]);
+    await pool.query(`UPDATE inventory_sync_runs r SET row_count=(SELECT count(*) FROM inventory_resources i WHERE i.resource_type=r.resource_type)`);
+    await hostParticipation();
+    await build('flow');
+    await build('infra');
+    const count=async()=>{
+      const {snapshotId}=await rebuildServiceTopology(pool);
+      const read=async(lens:string)=>(await pool.query("SELECT sql_reader.service_topology_read($1,$2,'','',0,15) AS view",[snapshotId,lens])).rows[0].view;
+      const evidence=await read('evidence'), service=await read('service');
+      return {
+        alb:evidence.entities.filter((e:any)=>e.kind==='alb').length,
+        lambda:service.entities.filter((e:any)=>e.kind==='lambda').length,
+        gaps:evidence.gaps as string[],
+      };
+    };
+    const fresh=await count();
+    expect(fresh).toMatchObject({alb:1,lambda:1});
+    // Twenty minutes later the flow and infra graphs are stale while inventory (30 minutes) is still current.
+    vi.spyOn(Date,'now').mockReturnValue(Date.now()+20*60_000);
+    const later=await count();
+    expect(later).toMatchObject({alb:1,lambda:1});
+    expect(later.gaps).toEqual(expect.arrayContaining(['flow:stale_or_unknown','infra:stale_or_unknown']));
+  });
+
+  it('discloses running ECS service tasks it cannot bind when the host account is not trusted', async () => {
+    const cluster='arn:aws:ecs:us-east-1:111111111111:cluster/blue';
+    const original=process.env.HOST_ACCOUNT_ID;
+    delete process.env.HOST_ACCOUNT_ID;
+    try {
+      await pool.query(`INSERT INTO inventory_sync_runs(resource_type,status,started_at,finished_at,last_success_at,row_count,unknown_attribute_count)
+        VALUES ('ecs_service','succeeded',$1,$1,$1,1,0)`,[recent]);
+      await pool.query("UPDATE inventory_sync_runs SET row_count=1 WHERE resource_type='ecs_task'");
+      await pool.query(`INSERT INTO inventory_resources(resource_type,resource_id,account_id,region,data,captured_at)
+        VALUES ('ecs_service',$1,'self','us-east-1',jsonb_build_object('cluster_arn',$2::text),$3)`,[cluster+'/orders',cluster,recent]);
+      await pool.query(`INSERT INTO inventory_resources(resource_type,resource_id,account_id,region,data,captured_at)
+        VALUES ('ecs_task','task-one','self','us-east-1',$1::jsonb,$2)`,
+      [JSON.stringify({cluster_arn:cluster,task_group:'service:orders',last_status:'RUNNING'}),recent]);
+      await hostParticipation();
+      const result=await rebuildServiceTopology(pool);
+      expect(result.partialInputs).toBe(true);
+      const view=(await pool.query("SELECT sql_reader.service_topology_read($1,'evidence','','',0,15) AS view",[result.snapshotId])).rows[0].view;
+      expect(view.relations.filter((r:any)=>r.kind==='member-of')).toEqual([]);
+      expect(view.gaps).toContain('inventory:ecs_membership_unverified');
+    } finally { if(original===undefined) delete process.env.HOST_ACCOUNT_ID; else process.env.HOST_ACCOUNT_ID=original; }
+  });
+
   it('retains trace rows while a legacy empty producer has no collection marker', async () => {
     await trace();
     const previous = await state('trace');
