@@ -34,7 +34,9 @@ resource "aws_eks_access_entry" "web" {
 # member View) it reads the Pod list and the ConfigMaps those Pods reference, and scans Pod
 # env values and the referenced ConfigMap values on the server for managed-datastore
 # hostnames. Its response carries only the matched hostnames (with workload, source and
-# inventory match) and the NAMES of referenced Secrets. Everything else in the scanned
+# inventory match) and the NAMES of referenced Secrets; a workload is identified by namespace,
+# display name and owner-kind key (`<Kind>/<name>` from the Pod's ownerReferences and its
+# pod-template-hash label, web/lib/eks-incluster.ts podWorkloadKey). Everything else in the scanned
 # values is discarded on the server and never returned by that path, and the path never
 # requests a Secret object (both pinned by web/lib/eks-db-refs.test.ts and the db-refs
 # route tests); it logs no value.

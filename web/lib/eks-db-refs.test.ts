@@ -33,14 +33,16 @@ const RDS = 'orders.abc123.ap-northeast-2.rds.amazonaws.com';
 const REDIS = 'cache1.xyz.apne2.cache.amazonaws.com';
 const PASSWORD = 'S3cr3tP@ssw0rd!';
 
+// A Deployment pod as the API returns it: controller ReplicaSet `<deployment>-<hash>` + the pod-template-hash label.
 function pod(name: string, ns: string, containers: unknown[], extra: Record<string, unknown> = {}) {
   return {
-    metadata: { name, namespace: ns, ownerReferences: [{ kind: 'ReplicaSet', name: `${name.split('-')[0]}-5d9f8c7b6` }] },
+    metadata: { name, namespace: ns, labels: { 'pod-template-hash': '5d9f8c7b6' },
+      ownerReferences: [{ kind: 'ReplicaSet', name: `${name.split('-')[0]}-5d9f8c7b6`, controller: true }] },
     spec: { containers, ...extra },
   };
 }
 const list = (items: unknown[], cont?: string) => JSON.stringify({ items, metadata: cont ? { continue: cont } : {} });
-const W = (ns: string, name: string) => ({ namespace: ns, name });
+const W = (ns: string, name: string) => ({ namespace: ns, name, key: `Deployment/${name}` });
 
 describe('listDbRefs', () => {
   beforeEach(() => {
@@ -282,5 +284,23 @@ describe('listDbRefs', () => {
       '/api/v1/namespaces/m/configmaps/omega', '/api/v1/namespaces/n/configmaps/alpha',
     ]);
     expect(r.truncated).toBe(true);
+  });
+
+  it('keys refs by owner kind: a Deployment and a StatefulSet sharing a name stay separate workloads', async () => {
+    const sts = { metadata: { name: 'api-0', namespace: 'shop', ownerReferences: [{ kind: 'StatefulSet', name: 'api', controller: true }] },
+      spec: { containers: [{ env: [{ name: 'DB', value: RDS }], envFrom: [{ secretRef: { name: 'sts-secret' } }] }] } };
+    get.mockResolvedValueOnce(list([
+      pod('api-1', 'shop', [{ env: [{ name: 'DB', value: RDS }], envFrom: [{ secretRef: { name: 'deploy-secret' } }] }]),
+      sts,
+    ]));
+    const r = await listDbRefs('c1');
+    expect(r.refs).toEqual([
+      { workload: W('shop', 'api'), via: 'env', host: RDS, kind: 'rds' },
+      { workload: { namespace: 'shop', name: 'api', key: 'StatefulSet/api' }, via: 'env', host: RDS, kind: 'rds' },
+    ]);
+    expect(r.secretRefs).toEqual([
+      { workload: W('shop', 'api'), secret: 'deploy-secret' },
+      { workload: { namespace: 'shop', name: 'api', key: 'StatefulSet/api' }, secret: 'sts-secret' },
+    ]);
   });
 });

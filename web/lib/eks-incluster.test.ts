@@ -19,6 +19,8 @@ import {
   normalizeEvent,
   normalizeEndpoint,
   normalizeIngress,
+  podWorkload,
+  podWorkloadKey,
 } from './eks-incluster';
 
 describe('normalizeEndpoint', () => {
@@ -404,4 +406,74 @@ it('preserves immutable Pod/controller evidence separately from the friendly wor
   });
   expect(pod).toMatchObject({ uid: 'uid-p', controller: { kind: 'ReplicaSet', uid: 'uid-rs', name: 'orders-2026' },
     podIPs: ['10.1.2.3', 'fd00::3'], hostNetwork: true });
+});
+
+describe('podWorkloadKey (owner-kind workload identity)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const key = (metadata: any) => podWorkloadKey({ metadata });
+  it('names a Deployment only when the ReplicaSet carries the pod\'s pod-template-hash suffix', () => {
+    expect(key({ name: 'api-6f7c9d-x1', labels: { 'pod-template-hash': '6f7c9d' },
+      ownerReferences: [{ kind: 'ReplicaSet', name: 'api-6f7c9d', controller: true }] })).toBe('Deployment/api');
+  });
+  it('keeps a ReplicaSet no Deployment owns as its own workload (no suffix stripping)', () => {
+    const meta = { name: 'payments-v2-x1', ownerReferences: [{ kind: 'ReplicaSet', name: 'payments-v2', controller: true }] };
+    expect(key(meta)).toBe('ReplicaSet/payments-v2');
+    expect(key({ ...meta, labels: { 'pod-template-hash': 'zzz' } })).toBe('ReplicaSet/payments-v2');
+    // The display name keeps its legacy heuristic; only the key carries the identity.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(podWorkload({ metadata: meta } as any)).toBe('payments');
+  });
+  it('separates same-named StatefulSet and DaemonSet owners by kind', () => {
+    expect(key({ name: 'api-0', ownerReferences: [{ kind: 'StatefulSet', name: 'api', controller: true }] })).toBe('StatefulSet/api');
+    expect(key({ name: 'api-x', ownerReferences: [{ kind: 'DaemonSet', name: 'api', controller: true }] })).toBe('DaemonSet/api');
+  });
+  it('prefers the controller owner over the first owner reference', () => {
+    expect(key({ name: 'p', ownerReferences: [{ kind: 'Node', name: 'n1' }, { kind: 'Job', name: 'backup-1', controller: true }] })).toBe('Job/backup-1');
+  });
+  it('gives an ownerless pod its own identity instead of its app label', () => {
+    expect(key({ name: 'debug-shell', labels: { app: 'api' } })).toBe('Pod/debug-shell');
+    expect(key({})).toBe('');
+  });
+  it('is carried on the normalized PodRow', () => {
+    const row = normalizePod({ metadata: { name: 'api-0', namespace: 'shop', ownerReferences: [{ kind: 'StatefulSet', name: 'api', uid: 'u', controller: true }] },
+      status: { phase: 'Running' }, spec: {} });
+    expect(row).toMatchObject({ workload: 'api', workloadKey: 'StatefulSet/api' });
+  });
+});
+
+describe('normalizeEndpoint readiness and truncation', () => {
+  it('keeps notReadyAddresses apart from the ready backends', () => {
+    const row = normalizeEndpoint({
+      metadata: { name: 'api', namespace: 'prod' },
+      subsets: [{ addresses: [{ ip: '10.0.2.9', targetRef: { kind: 'Pod', name: 'api-0' } }],
+        notReadyAddresses: [{ ip: '10.0.2.10', targetRef: { kind: 'Pod', name: 'api-1' } }] }],
+    });
+    expect(row.ips).toEqual(['10.0.2.9']);
+    expect(row.targets).toEqual([{ ip: '10.0.2.9', pod: 'api-0' }]);
+    expect(row.notReady).toEqual([{ ip: '10.0.2.10', pod: 'api-1' }]);
+  });
+  it('flags an Endpoints object the control plane truncated at 1000 addresses', () => {
+    const addresses = Array.from({ length: 1000 }, (_, i) => ({ ip: `10.1.${i >> 8}.${i & 255}`, targetRef: { kind: 'Pod', name: `big-${i}` } }));
+    const row = normalizeEndpoint({
+      metadata: { name: 'big', namespace: 'prod', annotations: { 'endpoints.kubernetes.io/over-capacity': 'truncated' } },
+      subsets: [{ addresses }],
+    });
+    expect(row.targets).toHaveLength(1000);
+    expect(row.truncated).toBe(true);
+    expect(normalizeEndpoint({ metadata: { name: 'small', namespace: 'prod' }, subsets: [{ addresses: addresses.slice(0, 2) }] }).truncated).toBeUndefined();
+  });
+});
+
+describe('normalizeService externalName', () => {
+  it('keeps the ExternalName target host, normalized', () => {
+    const row = normalizeService({
+      metadata: { name: 'orders-db', namespace: 'shop' },
+      spec: { type: 'ExternalName', externalName: 'Orders.Cluster-abc.ap-northeast-2.rds.amazonaws.com.' },
+    });
+    expect(row.externalName).toBe('orders.cluster-abc.ap-northeast-2.rds.amazonaws.com');
+  });
+  it('omits externalName on other Service types', () => {
+    const row = normalizeService({ metadata: { name: 'api', namespace: 'prod' }, spec: { type: 'ClusterIP', clusterIP: '172.20.0.1', externalName: 'x.example.com' } });
+    expect(row.externalName).toBeUndefined();
+  });
 });

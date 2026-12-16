@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { buildServiceGraph, filterGraphInputByNamespace, serviceDetail, SYSTEM_NAMESPACES, type GraphInput } from './k8s-service-graph';
 import { nodeReadyText, type PodRow, type NodeRow } from './eks-resources';
 import type { TraceOverlay, TraceWorkloadCall } from './k8s-trace-overlay';
+import type { ServiceRow } from './eks-incluster';
+import { extractManagedDbHosts } from './db-endpoint';
 
 const pod = (over: Partial<PodRow> & Pick<PodRow, 'name' | 'namespace'>): PodRow => ({
   status: 'Running', node: 'node-a', restarts: 0, age: '1h', cpuRequest: 0, memRequest: 0, diskRequest: 0, ...over,
@@ -435,5 +437,215 @@ describe('filterGraphInputByNamespace', () => {
     const off: TraceOverlay = { available: false, reason: 'ambiguous_cluster', workloadCalls: [], omitted: 0 };
     expect(filterGraphInputByNamespace({ ...base(), trace: off }, () => false).trace).toBe(off);
     expect(filterGraphInputByNamespace(base(), () => false).trace).toBeNull();
+  });
+});
+
+describe('service graph identity, ownership and disclosure', () => {
+  const svc = (over: Partial<ServiceRow> & Pick<ServiceRow, 'name' | 'namespace'>): ServiceRow => ({
+    type: 'ClusterIP', clusterIP: '172.20.0.10', ports: '80/TCP', age: '1h', ...over,
+  });
+  const empty = (): GraphInput => ({
+    services: [], endpoints: [], pods: [], nodes: [], ingresses: [], dbRefs: [], secretRefs: [], trace: null, dns: [],
+  });
+  const RDS = 'orders.cluster-abc.ap-northeast-2.rds.amazonaws.com';
+  const overlay = (workloadCalls: TraceWorkloadCall[]): TraceOverlay => ({ available: true, workloadCalls, omitted: 0, skipped: 0 });
+
+  describe('K1 — workload identity is namespace/name only (no owner kind)', () => {
+    it('does not attach a Deployment\'s datastore ref to a same-named StatefulSet\'s Service', () => {
+      // shop/api is BOTH a StatefulSet (api-0, behind Service api-headless) and a Deployment
+      // (api-6f7c9d-x, behind NO Service). Only the Deployment's env names the RDS host (the ref's owner-kind
+      // key says Deployment, so it must not join the StatefulSet's pods).
+      const input = empty();
+      input.services.push(svc({ name: 'api-headless', namespace: 'shop', clusterIP: 'None' }));
+      input.endpoints.push({ name: 'api-headless', namespace: 'shop', ips: ['10.0.1.5'], targets: [{ ip: '10.0.1.5', pod: 'api-0' }] });
+      input.pods.push(
+        pod({ name: 'api-0', namespace: 'shop', podIP: '10.0.1.5', workload: 'api', workloadKey: 'StatefulSet/api' }),
+        pod({ name: 'api-6f7c9d-x', namespace: 'shop', podIP: '10.0.1.9', workload: 'api', workloadKey: 'Deployment/api' }),
+      );
+      input.dbRefs.push({ workload: { namespace: 'shop', name: 'api', key: 'Deployment/api' }, via: 'env', host: RDS, kind: 'rds', resource: null });
+      const g = buildServiceGraph(input);
+      expect(edge(g, 'svc:shop/api-headless', `ds:rds:${RDS}`)).toBeUndefined();
+      expect(g.notes.join('\n')).toMatch(/1 datastore reference\(s\) from workloads not behind a Service/);
+    });
+  });
+
+  describe('K2 — failed in-cluster kinds are indistinguishable from empty ones', () => {
+    it('does not blame "workloads not behind a Service" when the endpoints read failed', () => {
+      // K8sMapView passes `endpoints: []` plus `failedKinds` when the endpoints kind failed.
+      const input = empty();
+      input.services.push(svc({ name: 'api', namespace: 'prod', selector: { app: 'api' } }));
+      input.pods.push(pod({ name: 'api-1', namespace: 'prod', podIP: '10.0.2.10', workload: 'api', labels: { app: 'api' } }));
+      input.dbRefs.push({ workload: { namespace: 'prod', name: 'api' }, via: 'env', host: RDS, kind: 'rds', resource: null });
+      const g = buildServiceGraph({ ...input, failedKinds: ['endpoints'] });
+      expect(g.notes.join('\n')).not.toMatch(/not behind a Service/);
+      expect(g.notes.join('\n')).toMatch(/Kubernetes endpoints read failed/);
+      expect(g.nodes.find((n) => n.id === 'svc:prod/api')?.meta.podCount).toBeNull();
+    });
+  });
+
+  describe('K3 — Service→workload ownership is tied to pod READINESS', () => {
+    it('keeps a Service\'s datastore edge while all its pods are NotReady', () => {
+      // Outage: every api pod is NotReady, so core Endpoints carries them only in notReadyAddresses.
+      const input = empty();
+      input.services.push(svc({ name: 'api', namespace: 'prod', selector: { app: 'api' } }));
+      input.endpoints.push({ name: 'api', namespace: 'prod', ips: [], targets: [], notReady: [{ ip: '10.0.2.10', pod: 'api-1' }] });
+      input.pods.push(pod({ name: 'api-1', namespace: 'prod', podIP: '10.0.2.10', workload: 'api', labels: { app: 'api' }, status: 'Running' }));
+      input.dbRefs.push({ workload: { namespace: 'prod', name: 'api' }, via: 'env', host: RDS, kind: 'rds', resource: null });
+      const g = buildServiceGraph(input);
+      expect(edge(g, 'svc:prod/api', `ds:rds:${RDS}`)?.evidence).toEqual(['config']);
+      // NotReady pods are not backends: the ready pod count stays 0.
+      expect(g.nodes.find((n) => n.id === 'svc:prod/api')?.meta).toMatchObject({ podCount: 0, notReadyCount: 1 });
+    });
+    it('does not report a NotReady Service\'s workload as "not behind a Service"', () => {
+      const input = empty();
+      input.services.push(svc({ name: 'api', namespace: 'prod', selector: { app: 'api' } }));
+      input.endpoints.push({ name: 'api', namespace: 'prod', ips: [], targets: [], notReady: [{ ip: '10.0.2.10', pod: 'api-1' }] });
+      input.pods.push(pod({ name: 'api-1', namespace: 'prod', podIP: '10.0.2.10', workload: 'api', labels: { app: 'api' }, status: 'Running' }));
+      input.dbRefs.push({ workload: { namespace: 'prod', name: 'api' }, via: 'env', host: RDS, kind: 'rds', resource: null });
+      expect(buildServiceGraph(input).notes.join('\n')).not.toMatch(/not behind a Service/);
+    });
+  });
+
+  describe('K4 — IP-only Endpoints fallback ignores pod phase', () => {
+    it('never lets a Succeeded (completed Job) pod claim an Endpoints IP', () => {
+      // Selectorless Service with manual Endpoints (no targetRef) to 10.0.3.7. A completed migration Job
+      // pod still reports status.podIP 10.0.3.7 (lib/CLAUDE.md: Succeeded/Failed pods cannot claim IPs).
+      const input = empty();
+      input.services.push(svc({ name: 'legacy', namespace: 'prod' }));
+      input.endpoints.push({ name: 'legacy', namespace: 'prod', ips: ['10.0.3.7'], targets: [{ ip: '10.0.3.7' }] });
+      input.pods.push(pod({ name: 'migrate-28934-abc', namespace: 'prod', podIP: '10.0.3.7', workload: 'migrate-28934', status: 'Succeeded' }));
+      input.dbRefs.push({ workload: { namespace: 'prod', name: 'migrate-28934' }, via: 'env', host: RDS, kind: 'rds', resource: null });
+      const g = buildServiceGraph(input);
+      expect(g.nodes.find((n) => n.id === 'svc:prod/legacy')?.meta.podCount).toBe(0);
+    });
+    it('never attaches a completed Job\'s datastore ref to a selectorless Service via a stale IP', () => {
+      const input = empty();
+      input.services.push(svc({ name: 'legacy', namespace: 'prod' }));
+      input.endpoints.push({ name: 'legacy', namespace: 'prod', ips: ['10.0.3.7'], targets: [{ ip: '10.0.3.7' }] });
+      input.pods.push(pod({ name: 'migrate-28934-abc', namespace: 'prod', podIP: '10.0.3.7', workload: 'migrate-28934', status: 'Succeeded' }));
+      input.dbRefs.push({ workload: { namespace: 'prod', name: 'migrate-28934' }, via: 'env', host: RDS, kind: 'rds', resource: null });
+      expect(edge(buildServiceGraph(input), 'svc:prod/legacy', `ds:rds:${RDS}`)).toBeUndefined();
+    });
+  });
+
+  describe('K5 — Ingress backends to a missing Service are dropped silently', () => {
+    it('discloses an Ingress backend whose Service does not exist', () => {
+      const input = empty();
+      input.ingresses.push({ name: 'web', namespace: 'prod', className: 'alb', lbHostname: 'k8s-x.elb.amazonaws.com', backends: [{ service: 'checkout', port: '80' }], age: '1h' });
+      const g = buildServiceGraph(input);
+      expect(g.edges).toHaveLength(0);
+      expect(g.notes.join('\n')).toMatch(/1 Ingress backend\(s\) name a Service that does not exist/);
+      expect(g.nodes.find((n) => n.id === 'gw:prod/web')?.meta.missingBackends).toEqual(['checkout']);
+    });
+  });
+
+  describe('K6 — workload fronted by a headless + a ClusterIP Service loses every trace edge', () => {
+    it('maps a trace call to the single non-headless Service of a StatefulSet', () => {
+      // Canonical StatefulSet pattern: `db-headless` (clusterIP None, peer discovery) + `db` (client Service).
+      const input = empty();
+      input.services.push(svc({ name: 'web', namespace: 'prod', clusterIP: '172.20.0.12' }));
+      input.services.push(svc({ name: 'db', namespace: 'prod', clusterIP: '172.20.0.13' }));
+      input.services.push(svc({ name: 'db-headless', namespace: 'prod', clusterIP: 'None' }));
+      input.endpoints.push(
+        { name: 'web', namespace: 'prod', ips: ['10.0.2.20'], targets: [{ ip: '10.0.2.20', pod: 'web-1' }] },
+        { name: 'db', namespace: 'prod', ips: ['10.0.2.30'], targets: [{ ip: '10.0.2.30', pod: 'db-0' }] },
+        { name: 'db-headless', namespace: 'prod', ips: ['10.0.2.30'], targets: [{ ip: '10.0.2.30', pod: 'db-0' }] },
+      );
+      input.pods.push(pod({ name: 'web-1', namespace: 'prod', podIP: '10.0.2.20', workload: 'web' }), pod({ name: 'db-0', namespace: 'prod', podIP: '10.0.2.30', workload: 'db' }));
+      input.trace = overlay([{ fromWorkload: { namespace: 'prod', name: 'web' }, to: { workload: { namespace: 'prod', name: 'db' } } }]);
+      const g = buildServiceGraph(input);
+      expect(edge(g, 'svc:prod/web', 'svc:prod/db')?.evidence).toEqual(['trace']);
+      expect(g.nodes.some((n) => n.id === 'svc:prod/db-headless')).toBe(true);
+      expect(g.notes).toEqual([]);
+    });
+    const statefulPair = (withClientService: boolean): GraphInput => {
+      const input = empty();
+      input.services.push(svc({ name: 'db-headless', namespace: 'prod', clusterIP: 'None' }));
+      input.endpoints.push({ name: 'db-headless', namespace: 'prod', ips: ['10.0.2.30'], targets: [{ ip: '10.0.2.30', pod: 'db-0' }] });
+      if (withClientService) {
+        input.services.push(svc({ name: 'db', namespace: 'prod', clusterIP: '172.20.0.13' }));
+        input.endpoints.push({ name: 'db', namespace: 'prod', ips: ['10.0.2.30'], targets: [{ ip: '10.0.2.30', pod: 'db-0' }] });
+      }
+      input.pods.push(pod({ name: 'db-0', namespace: 'prod', podIP: '10.0.2.30', workload: 'db' }));
+      input.dbRefs.push({ workload: { namespace: 'prod', name: 'db' }, via: 'env', host: RDS, kind: 'rds', resource: null });
+      return input;
+    };
+    it('draws the datastore edge once, on the ClusterIP Service, and keeps the headless Service as a node', () => {
+      const g = buildServiceGraph(statefulPair(true));
+      expect(g.edges.filter((e) => e.target === `ds:rds:${RDS}`).map((e) => e.source)).toEqual(['svc:prod/db']);
+      expect(g.nodes.some((n) => n.id === 'svc:prod/db-headless')).toBe(true);
+    });
+    it('keeps the datastore edge on a headless Service when no ClusterIP Service fronts the workload', () => {
+      const g = buildServiceGraph(statefulPair(false));
+      expect(edge(g, 'svc:prod/db-headless', `ds:rds:${RDS}`)?.evidence).toEqual(['config']);
+    });
+  });
+
+  describe('K7 — one MSK cluster becomes one datastore node per broker', () => {
+    it('merges the brokers of one MSK bootstrap string into one datastore node', () => {
+      const bootstrap = ['b-1', 'b-2', 'b-3'].map((b) => `${b}.orders.ab12cd.c3.kafka.ap-northeast-2.amazonaws.com:9098`).join(',');
+      const input = empty();
+      input.services.push(svc({ name: 'api', namespace: 'prod' }));
+      input.endpoints.push({ name: 'api', namespace: 'prod', ips: ['10.0.2.10'], targets: [{ ip: '10.0.2.10', pod: 'api-1' }] });
+      input.pods.push(pod({ name: 'api-1', namespace: 'prod', podIP: '10.0.2.10', workload: 'api' }));
+      for (const h of extractManagedDbHosts(`KAFKA_BROKERS=${bootstrap}`)) {
+        input.dbRefs.push({ workload: { namespace: 'prod', name: 'api' }, via: 'env', host: h.host, kind: h.kind, resource: null });
+      }
+      const g = buildServiceGraph(input);
+      const ds = g.nodes.filter((n) => n.kind === 'datastore');
+      expect(ds.map((n) => n.id)).toEqual(['ds:msk:orders.ab12cd.c3.kafka.ap-northeast-2.amazonaws.com']);
+      expect(ds[0].meta.hosts).toHaveLength(3);
+      expect(g.edges.filter((e) => e.target === ds[0].id)).toHaveLength(1);
+    });
+    it('merges trace calls to two brokers of one MSK cluster into one datastore node', () => {
+      const input = empty();
+      input.services.push(svc({ name: 'api', namespace: 'prod' }));
+      input.endpoints.push({ name: 'api', namespace: 'prod', ips: ['10.0.2.10'], targets: [{ ip: '10.0.2.10', pod: 'api-1' }] });
+      input.pods.push(pod({ name: 'api-1', namespace: 'prod', podIP: '10.0.2.10', workload: 'api' }));
+      input.trace = overlay(['b-1', 'b-2'].map((b) => ({
+        fromWorkload: { namespace: 'prod', name: 'api' },
+        to: { datastoreHost: `${b}.orders.ab12cd.c3.kafka.ap-northeast-2.amazonaws.com` },
+      })));
+      const g = buildServiceGraph(input);
+      const ds = g.nodes.filter((n) => n.kind === 'datastore');
+      expect(ds.map((n) => n.id)).toEqual(['ds:msk:orders.ab12cd.c3.kafka.ap-northeast-2.amazonaws.com']);
+      expect(g.edges.filter((e) => e.target === ds[0].id).map((e) => e.evidence)).toEqual([['trace']]);
+    });
+  });
+
+  describe('K10 — a truncated Endpoints object is read as the full backend set', () => {
+    it('names the truncated Service in the notes and flags it on the node', () => {
+      const input = empty();
+      input.services.push(svc({ name: 'big', namespace: 'prod' }));
+      input.endpoints.push({ name: 'big', namespace: 'prod', ips: ['10.0.3.1'], targets: [{ ip: '10.0.3.1', pod: 'big-1' }], truncated: true });
+      input.pods.push(pod({ name: 'big-1', namespace: 'prod', podIP: '10.0.3.1', workload: 'big' }));
+      const g = buildServiceGraph(input);
+      expect(g.nodes.find((n) => n.id === 'svc:prod/big')?.meta.endpointsTruncated).toBe(true);
+      expect(g.notes).toContain('1 Service(s) have more than 1000 endpoints and Kubernetes truncated their Endpoints; their pod counts and workload links may be incomplete.');
+    });
+  });
+
+  describe('K8 — ExternalName Services never link to the datastore they alias', () => {
+    it('draws Service→datastore for an ExternalName Service that points at an RDS endpoint', () => {
+      const input = empty();
+      input.services.push(svc({ name: 'orders-db', namespace: 'shop', type: 'ExternalName', clusterIP: '', externalName: RDS }));
+      const g = buildServiceGraph(input);
+      expect(edge(g, 'svc:shop/orders-db', `ds:rds:${RDS}`)?.evidence).toEqual(['config']);
+      expect(g.nodes.find((n) => n.id === 'svc:shop/orders-db')?.sub).toBe(`ExternalName · ${RDS}`);
+    });
+  });
+
+  describe('K9 — DNS CNAME chains to a gateway are dropped', () => {
+    it('links www → (CNAME) app → (ALIAS) ELB gateway', () => {
+      const input = empty();
+      input.ingresses.push({ name: 'web', namespace: 'prod', className: 'alb', lbHostname: 'k8s-web-123.ap-northeast-2.elb.amazonaws.com', backends: [], age: '1h' });
+      input.dns.push(
+        { name: 'www.example.com', target: 'app.example.com' },
+        { name: 'app.example.com', target: 'k8s-web-123.ap-northeast-2.elb.amazonaws.com' },
+      );
+      const g = buildServiceGraph(input);
+      expect(g.nodes.some((n) => n.id === 'dns:app.example.com')).toBe(true);
+      expect(edge(g, 'dns:www.example.com', 'dns:app.example.com')?.evidence).toEqual(['routing']);
+    });
   });
 });

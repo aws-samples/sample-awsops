@@ -191,6 +191,7 @@ interface K8sList { items?: K8sItem[]; message?: string; kind?: string }
 interface IngressBackend { service?: { name?: string; port?: { number?: number; name?: string } } }
 interface K8sItem {
   metadata?: { name?: string; uid?: string; namespace?: string; creationTimestamp?: string; labels?: Record<string, string>;
+    annotations?: Record<string, string>;
     ownerReferences?: { kind?: string; name?: string; uid?: string; controller?: boolean }[] };
   status?: {
     conditions?: { type?: string; status?: string; reason?: string; message?: string }[];
@@ -210,6 +211,8 @@ interface K8sItem {
     replicas?: number;
     type?: string;
     clusterIP?: string;
+    // type ExternalName: the DNS name the Service aliases (a hostname, never a secret)
+    externalName?: string;
     // Service label selector (gap L229) — absent on headless/selectorless Services
     selector?: Record<string, string>;
     ports?: { port?: number; protocol?: string }[];
@@ -224,7 +227,11 @@ interface K8sItem {
   };
   // core /api/v1 Endpoints: subsets[].addresses[].ip = the pod IPs backing the Service
   // (the Endpoints object name == the Service name). Read by normalizeEndpoint.
-  subsets?: { addresses?: { ip?: string; targetRef?: { kind?: string; name?: string; namespace?: string } }[] }[];
+  // notReadyAddresses = the same Service's pods that currently fail readiness (read by normalizeEndpoint).
+  subsets?: {
+    addresses?: { ip?: string; targetRef?: { kind?: string; name?: string; namespace?: string } }[];
+    notReadyAddresses?: { ip?: string; targetRef?: { kind?: string; name?: string; namespace?: string } }[];
+  }[];
   // core /api/v1 Event fields (read by normalizeEvent)
   involvedObject?: { kind?: string; name?: string };
   reason?: string;
@@ -245,6 +252,8 @@ export interface ServiceRow {
   selector?: Record<string, string>;
   /** Hostname of the first status.loadBalancer.ingress entry that has one — only for type LoadBalancer; absent for ip-only load balancers. */
   lbHostname?: string;
+  /** spec.externalName of a type ExternalName Service (lower-cased, trailing dot removed); absent otherwise. */
+  externalName?: string;
 }
 export interface NamespaceRow { name: string; status: string; age: string }
 /** A Service's backing pod IPs. name == the Service name (Endpoints object name). */
@@ -253,6 +262,12 @@ export interface EndpointRow {
   /** Per-address pod identity when the API provides targetRef — preferred over the IP join
    *  (multiple same-namespace hostNetwork pods can share one node IP). */
   targets: { ip: string; pod?: string }[];
+  /** subsets[].notReadyAddresses (same shape as `targets`): pods that currently fail readiness. They are
+   *  NOT backends (never in `ips`/`targets`), but they still belong to the Service. Absent when empty. */
+  notReady?: { ip: string; pod?: string }[];
+  /** The control plane truncated this Endpoints object to 1000 addresses
+   *  (annotation `endpoints.kubernetes.io/over-capacity: truncated`). Absent when not truncated. */
+  truncated?: boolean;
 }
 export interface EventRow {
   kind: string; object: string; reason: string; message: string;
@@ -276,13 +291,22 @@ export type InClusterRow =
   | NodeRow | PodRow | DeploymentRow | ServiceRow | NamespaceRow | EventRow | EndpointRow
   | ReplicaSetRow | DaemonSetRow | StatefulSetRow | JobRow | ConfigMapRow | PvcRow | IngressRow;
 
+type EndpointAddress = NonNullable<NonNullable<K8sItem['subsets']>[number]['addresses']>[number];
+const endpointTargets = (addrs: EndpointAddress[]) => addrs
+  .filter((a) => a.ip)
+  .map((a) => ({ ip: a.ip as string, pod: a.targetRef?.kind === 'Pod' && a.targetRef.name ? a.targetRef.name : undefined }));
+
 export function normalizeEndpoint(it: K8sItem): EndpointRow {
   const addrs = (it.subsets ?? []).flatMap((s) => s.addresses ?? []);
   const ips = addrs.map((a) => a.ip ?? '').filter(Boolean);
-  const targets = addrs
-    .filter((a) => a.ip)
-    .map((a) => ({ ip: a.ip as string, pod: a.targetRef?.kind === 'Pod' && a.targetRef.name ? a.targetRef.name : undefined }));
-  return { name: it.metadata?.name ?? '', namespace: it.metadata?.namespace ?? '', ips, targets };
+  const targets = endpointTargets(addrs);
+  const notReady = endpointTargets((it.subsets ?? []).flatMap((s) => s.notReadyAddresses ?? []));
+  const truncated = it.metadata?.annotations?.['endpoints.kubernetes.io/over-capacity'] === 'truncated';
+  return {
+    name: it.metadata?.name ?? '', namespace: it.metadata?.namespace ?? '', ips, targets,
+    ...(notReady.length ? { notReady } : {}),
+    ...(truncated ? { truncated } : {}),
+  };
 }
 
 function nodeRoles(labels: Record<string, string> = {}): string {
@@ -352,6 +376,33 @@ export function podWorkload(it: K8sItem): string {
   return l['app.kubernetes.io/name'] || l['app'] || it.metadata?.name || '';
 }
 
+/**
+ * Owner-kind workload identity `<Kind>/<name>`, unique within a namespace; '' without a pod name.
+ * `podWorkload` above stays the display name (and the join name of other topology views); this key is
+ * what the service graph joins on, so a Deployment, a StatefulSet and an ownerless pod that share a
+ * display name never merge:
+ *  - controller owner (else the first owner) of kind ReplicaSet → `Deployment/<name>` ONLY when the
+ *    ReplicaSet is named `<name>-<pod-template-hash>` with the pod's own `pod-template-hash` label
+ *    (what the Deployment controller creates); any other ReplicaSet keeps `ReplicaSet/<rs-name>`.
+ *  - any other owner → `<ownerKind>/<ownerName>`.
+ *  - no owner → `Pod/<pod-name>` (a label never stands in for an owner).
+ */
+export function podWorkloadKey(it: K8sItem): string {
+  const refs = it.metadata?.ownerReferences ?? [];
+  const owner = refs.find((r) => r.controller === true) ?? refs[0];
+  if (owner?.name) {
+    if (owner.kind === 'ReplicaSet') {
+      const hash = it.metadata?.labels?.['pod-template-hash'];
+      if (hash && owner.name.length > hash.length + 1 && owner.name.endsWith(`-${hash}`)) {
+        return `Deployment/${owner.name.slice(0, -(hash.length + 1))}`;
+      }
+      return `ReplicaSet/${owner.name}`;
+    }
+    return `${owner.kind || 'Unknown'}/${owner.name}`;
+  }
+  return it.metadata?.name ? `Pod/${it.metadata.name}` : '';
+}
+
 export function normalizePod(it: K8sItem): PodRow {
   const owners = (it.metadata?.ownerReferences ?? []).filter(r => r.controller === true);
   const owner = owners.length === 1 ? owners[0] : undefined;
@@ -379,6 +430,7 @@ export function normalizePod(it: K8sItem): PodRow {
     ...(owner?.uid && owner.name && owner.kind
       ? { controller: { uid: owner.uid, name: owner.name, kind: owner.kind } } : {}),
     workload: podWorkload(it),
+    ...(podWorkloadKey(it) ? { workloadKey: podWorkloadKey(it) } : {}),
     serviceAccount: it.spec?.serviceAccountName ?? '',
     // metadata.labels (gap L229 — the Service-selector join side). Non-secret metadata.
     ...(it.metadata?.labels && Object.keys(it.metadata.labels).length ? { labels: it.metadata.labels } : {}),
@@ -422,6 +474,8 @@ export function normalizeService(it: K8sItem): ServiceRow {
   const ports = (it.spec?.ports ?? [])
     .map((p) => `${p.port}${p.protocol ? `/${p.protocol}` : ''}`)
     .join(',');
+  const externalName = it.spec?.type === 'ExternalName' && typeof it.spec.externalName === 'string'
+    ? it.spec.externalName.trim().toLowerCase().replace(/\.+$/, '') : '';
   return {
     name: it.metadata?.name ?? '',
     namespace: it.metadata?.namespace ?? '',
@@ -432,6 +486,7 @@ export function normalizeService(it: K8sItem): ServiceRow {
     // pass the selector only when it has entries — {} joins nothing meaningfully
     ...(it.spec?.selector && Object.keys(it.spec.selector).length ? { selector: it.spec.selector } : {}),
     ...(lbHostname ? { lbHostname } : {}),
+    ...(externalName ? { externalName } : {}),
   };
 }
 

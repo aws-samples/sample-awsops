@@ -60,8 +60,8 @@ describe('buildTraceOverlay', () => {
     expect(o.reason).toBeUndefined();
     expect(o.omitted).toBe(0);
     expect(o.workloadCalls).toEqual([
-      { fromWorkload: { namespace: 'prod', name: 'checkout' }, to: { datastoreHost: RDS_HOST }, spanCount: 3 },
-      { fromWorkload: { namespace: 'prod', name: 'checkout' }, to: { workload: { namespace: 'prod', name: 'payments' } }, spanCount: 7 },
+      { fromWorkload: { namespace: 'prod', name: 'checkout', key: 'Deployment/checkout' }, to: { datastoreHost: RDS_HOST }, spanCount: 3 },
+      { fromWorkload: { namespace: 'prod', name: 'checkout', key: 'Deployment/checkout' }, to: { workload: { namespace: 'prod', name: 'payments', key: 'Deployment/payments' } }, spanCount: 7 },
     ]);
     // The redis query has no managed host → not drawn, disclosed.
     expect(o.skipped).toBe(1);
@@ -109,7 +109,7 @@ describe('buildTraceOverlay', () => {
     p.relations = p.relations.filter((r) => r.id !== 'runs_on:s-payments->w-payments');
     const o = buildTraceOverlay([p], HOST);
     expect(o.workloadCalls).toEqual([
-      { fromWorkload: { namespace: 'prod', name: 'checkout' }, to: { datastoreHost: RDS_HOST }, spanCount: 3 },
+      { fromWorkload: { namespace: 'prod', name: 'checkout', key: 'Deployment/checkout' }, to: { datastoreHost: RDS_HOST }, spanCount: 3 },
     ]);
     // checkout→payments (no workload) and payments→redis (no workload) are both unmappable.
     expect(o.skipped).toBe(2);
@@ -138,8 +138,8 @@ describe('buildTraceOverlay', () => {
     );
     const o = buildTraceOverlay([p], HOST);
     expect(o.workloadCalls).toEqual([
-      { fromWorkload: { namespace: 'prod', name: 'checkout' }, to: { datastoreHost: RDS_HOST }, spanCount: 3 },
-      { fromWorkload: { namespace: 'prod', name: 'checkout' }, to: { workload: { namespace: 'prod', name: 'payments' } }, spanCount: 12 },
+      { fromWorkload: { namespace: 'prod', name: 'checkout', key: 'Deployment/checkout' }, to: { datastoreHost: RDS_HOST }, spanCount: 3 },
+      { fromWorkload: { namespace: 'prod', name: 'checkout', key: 'Deployment/checkout' }, to: { workload: { namespace: 'prod', name: 'payments', key: 'Deployment/payments' } }, spanCount: 12 },
     ]);
   });
 
