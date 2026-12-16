@@ -38,7 +38,7 @@
 // | page                       | entities/relations visible on this page only (relations only | migration service_topology_read: 200 entities,    |
 // |                            | between same-page entities), `omitted` {entities,relations}, | 400 relations per page; cursor > 0 requires the   |
 // |                            | `nextCursor`, `snapshotId`                                   | pinned `snapshot` id (route.ts)                   |
-import type { Entity, Relation } from './service-topology/snapshot';
+import { BASELINE_SNAPSHOT_GAPS, type Entity, type Relation } from './service-topology/snapshot';
 import type { WorkloadRef } from './eks-db-refs';
 import { eksClusterName, parseEksClusterId } from './eks-cluster-id';
 import { extractManagedDbHosts } from './db-endpoint';
@@ -75,11 +75,8 @@ export interface ServiceTopologyView {
   sources?: { sourceId?: string; generation?: string | null; status?: string; stale?: boolean; retained?: boolean; capped?: boolean }[];
 }
 
-/**
- * Gaps every healthy publication carries (seeded by service-topology/published.ts), so they do not make a
- * snapshot partial. Mirrors `partialInputs` in web/lib/service-topology/read-published.ts.
- */
-export const BASELINE_SNAPSHOT_GAPS: readonly string[] = ['nfm:not_collected', 'kubernetes:live_ownership_unavailable'];
+/** Gaps every healthy publication carries (seeded by service-topology/published.ts); shared with every reader. */
+export { BASELINE_SNAPSHOT_GAPS };
 export interface TraceCluster {
   id: string;
   /** Names (or ids) of every cluster in the FLEET-WIDE listing (all registered accounts and regions, as
