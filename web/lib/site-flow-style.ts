@@ -67,6 +67,8 @@ export function buildSiteStyle(p: SitePalette): StylesheetStyle[] {
     }),
     ...(Object.keys(GROUPS) as SiteGroup['kind'][]).map((k) =>
       s(`node.collapsed.gkind-${k}`, { 'background-color': p.groups[k], 'border-color': p.groups[k] })),
+    // An unresolved hop (next resource not loaded): dotted outline, hollow fill — distinct from evidence dashes.
+    s('node.unresolved', { 'border-style': 'dotted', 'background-opacity': 0.05 }),
     s('edge', {
       width: 1.5, 'curve-style': 'bezier', 'line-color': p.edge, 'target-arrow-shape': 'triangle',
       'target-arrow-color': p.edge, 'arrow-scale': 0.8,

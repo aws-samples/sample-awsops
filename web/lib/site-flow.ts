@@ -30,6 +30,8 @@ export type SiteEvidence = 'observed' | 'inferred' | 'configured' | 'traced';
 export interface SiteNode {
   id: string; kind: SiteKind; label: string; group?: string; account?: string; region?: string;
   ref?: { flowNodeId?: string; cluster?: string; namespace?: string; workload?: string };
+  /** The hop's next resource is not in the loaded inventory (outside the page's accounts/regions, or not synced). */
+  unresolved?: true;
 }
 export interface SiteEdge { id: string; source: string; target: string; evidence: SiteEvidence; route?: string; calls?: number; errors?: number }
 export interface SiteGroup { id: string; kind: 'host' | 'cdn' | 'lb' | 'cluster' | 'namespace' | 'datastore'; label: string; parent?: string }
@@ -37,7 +39,13 @@ export type SiteGap = 'inventory_incomplete' | 'pods_unresolved' | 'trace_unavai
   | 'partial_snapshot' | 'route_unavailable' | 'db_refs_partial' | 'host_not_found' | 'behaviors_unavailable' | 'route_ambiguous'
   | 'trace_unmapped' | 'private_zone_only' | 'rule_unresolved' | 'path_unmatched'
   /** Supplied by the caller via `input.gaps`: the trace route read was partial while a path was entered. */
-  | 'routes_partial';
+  | 'routes_partial'
+  /** An AWS hop (ELB/API GW origin, VPC origin, API GW backend, `alb` target, behavior origin Id) resolves to nothing loaded. */
+  | 'hop_unresolved'
+  /** The host's Route53 entry records carry a routing policy (set identifier): requests take one of the highlighted branches. */
+  | 'routing_policy_split'
+  /** A chain ends at ECS/EC2/Lambda compute whose service calls and datastores are not collected. */
+  | 'downstream_not_collected';
 export interface SiteFlow {
   host: string;
   /** Normalized requested path (query/fragment stripped, leading '/'), or null. */
@@ -75,6 +83,19 @@ const TRACE_GAP: Record<TraceOverlayReason, SiteGap> = {
   partial_snapshot: 'partial_snapshot', ambiguous_cluster: 'ambiguous_cluster',
   incomplete_listing: 'incomplete_listing',
 };
+/** Resolved target kinds whose downstream (service calls, datastores) no site-flow input collects. */
+const NON_EKS_COMPUTE = new Set(['ec2', 'ecs', 'lambda']);
+/** ELB / API Gateway hosts: an unresolved origin naming one is an AWS hop outside the loaded inventory. */
+const AWS_ORIGIN_HOST = /\.elb\.(?:[a-z0-9-]+\.)?amazonaws\.com(?:\.cn)?$|\.execute-api\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?$/i;
+/** An unresolved flow node that names an AWS hop (not a third-party origin such as `cdn.partner.com`). */
+function awsShapedUnresolved(n: FlowNode): boolean {
+  if (n.kind !== 'origin') return true; // unresolved `alb` targets and API GW backends
+  if (n.id.startsWith('apigw-backend:') || str(n.meta?.resolvedTarget)) return true;
+  // CloudFront origin node ids are `origin:<distribution id>:<domain>`; a VPC origin is always an AWS load balancer.
+  const domain = n.id.split(':').slice(2).join(':');
+  return AWS_ORIGIN_HOST.test(domain) || n.label.endsWith('(VPC origin)');
+}
+
 export const EVIDENCE_RANK: Record<SiteEvidence, number> = { inferred: 0, configured: 1, observed: 2, traced: 3 };
 const ROUTE_LABEL_CAP = 3;
 
@@ -182,6 +203,8 @@ export function buildSiteFlow(input: SiteFlowInput): SiteFlow {
   const finish = (rest: Omit<SiteFlow, 'host' | 'path' | 'gaps'>): SiteFlow => ({ host, path, ...rest, gaps: [...gaps].sort(cmp) });
   const { ids: entries, privateOnly } = entriesOf(hostIndex(input.flow), host);
   if (privateOnly) gaps.add('private_zone_only');
+  const flowById = new Map(input.flow.nodes.map((n) => [n.id, n]));
+  if (entries.some((id) => flowById.get(id)?.kind === 'route53' && str(rowOf(flowById.get(id)!).set_identifier))) gaps.add('routing_policy_split');
   if (!entries.length) {
     gaps.add('host_not_found');
     return finish({ nodes: [], edges: [], groups: [], highlight: null });
@@ -230,9 +253,10 @@ export function buildSiteFlow(input: SiteFlowInput): SiteFlow {
   }
   for (const n of keepN.values()) {
     if (targetToWl.has(n.id)) continue;
-    const row = rowOf(n);
+    const row = rowOf(n), unresolved = n.meta?.unresolved === true;
+    if (unresolved && awsShapedUnresolved(n)) gaps.add('hop_unresolved');
     addNode({ id: n.id, kind: KIND[n.kind], label: n.label, ...opt('account', str(row.account_id)), ...opt('region', str(row.region)),
-      ref: { flowNodeId: n.id } });
+      ref: { flowNodeId: n.id }, ...(unresolved ? { unresolved: true as const } : {}) });
   }
 
   // Rule 3: cache behaviors between CloudFront and its origin edges (joined by CF origin Id).
@@ -271,8 +295,9 @@ export function buildSiteFlow(input: SiteFlowInput): SiteFlow {
     addNode({ id: x.id, kind: 'behavior', label: x.b.pathPattern, group: `cdn:${cf}`, ref: { flowNodeId: cf } });
     addEdge(cf, x.id, 'configured');
     if ([...keepE.values()].some((e) => e.source === cf && e.originIds?.includes(x.b.targetOriginId))) continue;
-    const dangling = `${cf}/oid:${x.b.targetOriginId}`; // behavior whose origin Id no origin edge carries
-    addNode({ id: dangling, kind: 'origin', label: x.b.targetOriginId, ref: { flowNodeId: cf } });
+    const dangling = `${cf}/oid:${x.b.targetOriginId}`; // behavior whose origin Id no origin edge carries (e.g. an origin group)
+    addNode({ id: dangling, kind: 'origin', label: x.b.targetOriginId, ref: { flowNodeId: cf }, unresolved: true });
+    gaps.add('hop_unresolved');
     addEdge(x.id, dangling, 'configured');
   }
 
@@ -356,6 +381,14 @@ export function buildSiteFlow(input: SiteFlowInput): SiteFlow {
     if (e.evidence !== 'traced' || !a || !b) continue;
     const via = [...new Set(routes.filter((r) => r.service === a.name && r.next?.some((x) => x.service === b.name)).map((r) => r.route))].sort(cmp);
     if (via.length) e.route = via.slice(0, ROUTE_LABEL_CAP).join(' | ') + (via.length > ROUTE_LABEL_CAP ? ` (+${via.length - ROUTE_LABEL_CAP})` : '');
+  }
+
+  // Non-EKS compute ends the chain: nothing downstream of ECS/EC2/Lambda targets is collected, so a terminal one is
+  // disclosed (an EKS target that did not become a workload already reports pods_unresolved).
+  const hasOut = new Set([...edges.values()].map((e) => e.source));
+  for (const n of keepN.values()) {
+    if (targetToWl.has(n.id) || hasOut.has(n.id) || !nodes.has(n.id)) continue;
+    if (n.kind === 'lambda' || (n.kind === 'target' && NON_EKS_COMPUTE.has(str(n.meta?.resolved)))) gaps.add('downstream_not_collected');
   }
 
   // Rule 6: path highlight (site-flow-highlight.ts).
