@@ -2,7 +2,7 @@ import { DB_ENDPOINT_KINDS } from '../infra-topology';
 import { FLOW_INPUT_KEY } from '../flow-inventory-types';
 import { createHash } from 'node:crypto';
 import { spanMeasurements, edgeCounts } from './metrics';
-import type { Layer, Manifest, Entity, Relation, ServiceSnapshot } from './snapshot';
+import { BASELINE_SNAPSHOT_GAPS, type Layer, type Manifest, type Entity, type Relation, type ServiceSnapshot } from './snapshot';
 
 export interface GraphRow {
   layer: Layer;
@@ -60,7 +60,7 @@ export function projectPublished(
       .filter((s) => !!s.generation && s.status === 'ok' && !s.stale && !s.capped && !s.retained)
       .map((s) => s.sourceId ?? s.source),
   );
-  const gaps = new Set(['nfm:not_collected', 'kubernetes:live_ownership_unavailable']);
+  const gaps = new Set(BASELINE_SNAPSHOT_GAPS);
   for (const s of sources)
     if ((!qualified.has(s.sourceId ?? s.source) && s.status !== 'empty') || s.stale || s.capped || s.retained)
       gaps.add(
@@ -71,13 +71,35 @@ export function projectPublished(
   const entities = new Map<string, Entity>(),
     refs = new Map<string, string>();
   const relations = new Map<string, Relation>();
+  // Entities whose placement already comes from a current source. Until one does, placement is
+  // provisional: the first current row replaces it, so a non-current layer never supplies the scope
+  // shown on an entity that another layer keeps current, whatever the row order.
+  const placedCurrent = new Set<string>();
+  const place = (e: Entity, r: GraphRow, fill: boolean) => {
+    const set = <K extends 'region' | 'vpc' | 'cluster' | 'namespace' | 'ownerReason'>(k: K, v: string | null) => {
+      if (!fill || e[k] === null) e[k] = v;
+    };
+    // The displayed name and source tag follow the same rule as placement.
+    if (!fill) {
+      e.label = safe(r.label, 512) ?? r.kind;
+      e.sourceId = safe(r.sourceId);
+    }
+    set('region', safe(r.region, 64));
+    set('vpc', safe(r.vpc));
+    set('cluster', safe(r.cluster));
+    set('namespace', safe(r.namespace));
+    set('ownerReason', r.layer === 'inventory' && r.kind === 'eni' ? safe(r.ownerReason, 64) : null);
+  };
   for (const r of rows) {
+    const current = qualified.has(r.layer) || (r.layer === 'inventory' && qualified.has('inventory:' + r.nativeKind));
     // Only stored inventory/configuration producers share a native identity namespace.
     // Telemetry claims, display targets and inferred owners keep their source-local ID.
+    // The native key comes from the scoped host read itself. A stale, partial, capped or retained
+    // source weakens how current the row is, not which resource it names, so qualification does not
+    // gate identity: it gates claim-bearing steps (database pairs) and the gaps emitted above.
     const native =
       r.layer !== 'trace' &&
       !['target', 'more', 'origin'].includes(r.kind) &&
-      (qualified.has(r.layer) || (r.layer === 'inventory' && qualified.has('inventory:' + r.nativeKind))) &&
       !!r.region &&
       !!r.nativeId &&
       r.nativeId.length <= 4096 &&
@@ -90,9 +112,16 @@ export function projectPublished(
     if (prior) {
       if (!prior.layers.includes(r.layer)) prior.layers.push(r.layer);
       prior.evidenceRefs.push(JSON.stringify([r.layer, r.id]));
+      // Rows of the same standing (current or not) fill only fields still missing; the first current
+      // row replaces provisional placement read from non-current rows.
+      if (current && !placedCurrent.has(id)) {
+        place(prior, r, false);
+        placedCurrent.add(id);
+      } else if (current || !placedCurrent.has(id)) place(prior, r, true);
       continue;
     }
     const measure = spanMeasurements(r.layer === 'trace' && r.kind === 'service' ? r.meta : {});
+    if (current) placedCurrent.add(id);
     entities.set(id, {
       id,
       kind: native ? r.nativeKind! : r.kind,

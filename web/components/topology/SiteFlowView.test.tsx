@@ -1347,7 +1347,8 @@ describe('parseSiteRoutes', () => {
 describe('SiteFlowView notices', () => {
   const GAPS: SiteGap[] = ['inventory_incomplete', 'pods_unresolved', 'trace_unavailable', 'ambiguous_cluster', 'incomplete_listing',
     'partial_snapshot', 'route_unavailable', 'db_refs_partial', 'host_not_found', 'behaviors_unavailable', 'route_ambiguous',
-    'trace_unmapped', 'private_zone_only', 'rule_unresolved', 'path_unmatched', 'routes_partial'];
+    'trace_unmapped', 'private_zone_only', 'rule_unresolved', 'path_unmatched', 'routes_partial', 'hop_unresolved',
+    'routing_policy_split', 'downstream_not_collected'];
   it('has one distinct notice per SiteGap', () => {
     expect(Object.keys(GAP_NOTICE).sort()).toEqual([...GAPS].sort());
     expect(new Set(Object.values(GAP_NOTICE)).size).toBe(GAPS.length);

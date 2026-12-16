@@ -26,6 +26,26 @@ export const TERMS: Record<string, Pair> = {
   '배치별 리소스': { en: 'Resources by placement', zh: '按部署位置查看资源', ja: '配置別リソース' },
   '배치 미확인': { en: 'Placement unknown', zh: '部署位置未知', ja: '配置不明' },
   '범위 미확인': { en: 'Scope unknown', zh: '范围未知', ja: '範囲不明' },
+  '최신 아님': { en: 'Not current', zh: '非最新', ja: '最新ではありません' },
+  '최신이 아닌 소스:': { en: 'Sources that are not current:', zh: '非最新的数据源：', ja: '最新ではないソース:' },
+  '추가 수집 공백:': { en: 'Additional coverage gaps:', zh: '其他采集缺口：', ja: 'その他の収集の欠落:' },
+  '발행 한도로 생략됨:': { en: 'Omitted by the publication limit:', zh: '因发布上限而省略：', ja: '発行上限により省略:' },
+  '기본 수집 한계만 있습니다: NFM 흐름과 실시간 Kubernetes 소유권은 아직 수집하지 않습니다.': {
+    en: 'Only the standing coverage limits apply: NFM flows and live Kubernetes ownership are not collected yet.',
+    zh: '仅存在固定的采集限制：尚未采集 NFM 流量和实时 Kubernetes 归属。',
+    ja: '既定の収集上の制限のみです: NFM のフローとリアルタイムの Kubernetes 所有関係はまだ収集していません。',
+  },
+  '검색 결과는 일치하는 노드만 표시하며 연결 관계는 생략됩니다. 노드를 선택하면 연결 관계를 볼 수 있습니다.': {
+    en: 'Search results show matching nodes only, without their relations. Select a node to see its relations.',
+    zh: '搜索结果仅显示匹配的节点，不含其关系。选择节点即可查看其关系。',
+    ja: '検索結果には一致したノードのみを表示し、関係は省略します。ノードを選択すると関係を表示できます。',
+  },
+  '검색과 일치하는 노드가 하나뿐이라 그 노드와 연결 관계를 표시합니다.': {
+    en: 'Only one node matched the search, so it is shown with its relations.',
+    zh: '只有一个节点与搜索匹配，因此显示该节点及其关系。',
+    ja: '検索に一致したノードが 1 つだけなので、そのノードと関係を表示します。',
+  },
+  '서비스 선택 목록은 일부만 표시합니다:': { en: 'The service list shows only part of the services:', zh: '服务列表仅显示部分服务：', ja: 'サービス一覧には一部のみを表示しています:' },
   "통합 서비스 그래프": {"en": "Unified service graph", "zh": "统一服务图", "ja": "統合サービスグラフ"},
   "텔레메트리 주장": {"en": "Reported by telemetry", "zh": "遥测报告", "ja": "テレメトリによる報告"},
   "스냅샷이 만료되었습니다. 새로고침하세요.": {"en": "Snapshot expired. Refresh to load the latest graph.", "zh": "快照已过期。请刷新图表。", "ja": "スナップショットが失効しました。更新してください。"},
@@ -108,6 +128,21 @@ export const TERMS: Record<string, Pair> = {
     en: 'Route data is unavailable or no route matches the request path, so path highlighting stops where the route is unknown.',
     zh: '没有路由数据或没有与请求路径匹配的路由，因此路径高亮在路由未知处停止。',
     ja: 'ルート情報がないか、リクエストパスに一致するルートがないため、パスの強調表示はルートが不明な地点で止まります。',
+  },
+  '일부 구간의 다음 리소스(로드 밸런서·API Gateway 원본이나 백엔드, CloudFront 원본 그룹)를 불러온 인벤토리에서 찾지 못해 흐름이 그 지점에서 끝납니다. 선택하지 않은 계정이나 리전에 있거나 동기화되지 않았을 수 있습니다.': {
+    en: 'The next resource of some hops (a load balancer or API Gateway origin or backend, a CloudFront origin group) is not in the loaded inventory, so the flow ends there. It may be in an account or region that is not selected, or not synced.',
+    zh: '部分环节的下一个资源（负载均衡器或 API Gateway 源站/后端、CloudFront 源站组）不在已加载的清单中，因此流程在该处结束。它可能位于未选择的账户或区域中，或尚未同步。',
+    ja: '一部の区間の次のリソース（ロードバランサーや API Gateway のオリジン・バックエンド、CloudFront オリジングループ）が読み込んだインベントリにないため、フローはその地点で終わります。選択していないアカウントやリージョンにあるか、同期されていない可能性があります。',
+  },
+  '이 호스트의 DNS 레코드에 가중치·장애 조치 같은 라우팅 정책이 있어, 강조된 경로 중 실제 요청은 그중 하나를 따릅니다.': {
+    en: 'This host\'s DNS records use a routing policy such as weighted or failover, so an actual request follows only one of the highlighted paths.',
+    zh: '此主机的 DNS 记录使用加权或故障转移等路由策略，因此实际请求只会沿高亮路径中的一条前进。',
+    ja: 'このホストの DNS レコードには加重やフェイルオーバーなどのルーティングポリシーがあるため、実際のリクエストは強調表示された経路のうち一つだけをたどります。',
+  },
+  'ECS·EC2·Lambda 대상 이후의 서비스 호출과 데이터 저장소는 수집하지 않아 흐름이 해당 대상에서 끝납니다.': {
+    en: 'Service calls and datastores behind ECS, EC2 and Lambda targets are not collected, so the flow ends at those targets.',
+    zh: '不采集 ECS、EC2 和 Lambda 目标之后的服务调用和数据存储，因此流程在这些目标处结束。',
+    ja: 'ECS・EC2・Lambda のターゲット以降のサービス呼び出しとデータストアは収集しないため、フローはそのターゲットで終わります。',
   },
   '경로별 트레이스 집계가 일부만 확인되어 경로 강조가 일부 경로를 따라가지 못할 수 있습니다.': {
     en: 'Per-route trace aggregates were only partly confirmed, so path highlighting may miss some routes.',

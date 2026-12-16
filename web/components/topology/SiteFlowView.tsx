@@ -58,6 +58,9 @@ export const GAP_NOTICE: Record<SiteGap, string> = {
   rule_unresolved: '로드 밸런서 리스너 규칙을 확인하지 못해 경로 강조가 일부에서 멈춥니다.',
   path_unmatched: '요청 경로에 맞는 캐시 동작이나 리스너 규칙이 없습니다.',
   routes_partial: '경로별 트레이스 집계가 일부만 확인되어 경로 강조가 일부 경로를 따라가지 못할 수 있습니다.',
+  hop_unresolved: '일부 구간의 다음 리소스(로드 밸런서·API Gateway 원본이나 백엔드, CloudFront 원본 그룹)를 불러온 인벤토리에서 찾지 못해 흐름이 그 지점에서 끝납니다. 선택하지 않은 계정이나 리전에 있거나 동기화되지 않았을 수 있습니다.',
+  routing_policy_split: '이 호스트의 DNS 레코드에 가중치·장애 조치 같은 라우팅 정책이 있어, 강조된 경로 중 실제 요청은 그중 하나를 따릅니다.',
+  downstream_not_collected: 'ECS·EC2·Lambda 대상 이후의 서비스 호출과 데이터 저장소는 수집하지 않아 흐름이 해당 대상에서 끝납니다.',
 };
 
 /** Why pod bindings were withheld or narrowed (fetchEksIpMap bindingRead reasons; Korean source, lockstep-tested).

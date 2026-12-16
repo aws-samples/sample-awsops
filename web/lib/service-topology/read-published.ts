@@ -14,7 +14,7 @@ import { FLOW_ENRICHMENT, FLOW_INPUT_KEY } from '../flow-inventory-types';
 import { currentHead, digest, publishServiceTopology } from './store';
 import { boundPublication } from './publication-limit';
 import { projectPublished, type GraphRow, type GraphLink } from './published';
-import type { Manifest } from './snapshot';
+import { BASELINE_SNAPSHOT_GAPS, type Manifest } from './snapshot';
 
 const types = [...new Set([...Object.keys(FLOW_INPUT_KEY), ...INFRA_TYPES, 'ecs_service'])].sort();
 const classes = ['flow', 'infra', 'trace'] as const;
@@ -200,6 +200,7 @@ export async function rebuildServiceTopology(pool: Pool) {
       .filter((s) => s.source === 'inventory' && !s.stale && !s.capped && s.status === 'ok')
       .map((s) => s.sourceId),
   );
+  let membershipUnverified = false;
   if (currentTypes.has('inventory:ecs_service') && currentTypes.has('inventory:ecs_task')) {
     const services = new Set(
       records.filter((r) => r.resource_type === 'ecs_service').map((r) => JSON.stringify([r.region, r.resource_id])),
@@ -211,8 +212,13 @@ export async function rebuildServiceTopology(pool: Pool) {
           ? /^arn:aws(?:-[a-z0-9-]+)?:ecs:([a-z0-9-]+):(\d{12}):cluster\/([\w-]+)$/.exec(data.cluster_arn)
           : null;
       const group = typeof data.task_group === 'string' ? /^service:([\w-]+)$/.exec(data.task_group) : null;
-      if (!arn || arn[1] !== task.region || arn[2] !== trustedAccount || !group || data.last_status !== 'RUNNING')
+      if (!group || data.last_status !== 'RUNNING') continue;
+      // A running service task whose cluster ARN does not prove this host account and region cannot
+      // claim membership; the omission is disclosed rather than read as "no members".
+      if (!arn || arn[1] !== task.region || arn[2] !== trustedAccount) {
+        membershipUnverified = true;
         continue;
+      }
       const serviceKey = data.cluster_arn + '/' + group[1];
       if (services.has(JSON.stringify([task.region, serviceKey])))
         edges.push({
@@ -281,7 +287,9 @@ export async function rebuildServiceTopology(pool: Pool) {
       confidence: owner.confidence,
     });
   }
-  const snap = boundPublication(projectPublished(rows, edges, sources, currentAccountId()));
+  const projected = projectPublished(rows, edges, sources, currentAccountId());
+  if (membershipUnverified) projected.gaps = [...projected.gaps, 'inventory:ecs_membership_unverified'].sort();
+  const snap = boundPublication(projected);
   const result = await publishServiceTopology(pool, snap, expected, async (c) => (await versionToken(c)) === token);
   return {
     ...result,
@@ -289,7 +297,7 @@ export async function rebuildServiceTopology(pool: Pool) {
     relations: snap.relations.length,
     gaps: snap.gaps,
     partialInputs:
-      snap.gaps.some(g => g !== 'nfm:not_collected' && g !== 'kubernetes:live_ownership_unavailable') ||
+      snap.gaps.some((g) => !BASELINE_SNAPSHOT_GAPS.includes(g)) ||
       snap.sources.some(
         (s) => s.stale || s.retained || s.capped || !s.generation || !['ok', 'empty'].includes(s.status),
       ),

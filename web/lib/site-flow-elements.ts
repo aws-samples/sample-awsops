@@ -9,6 +9,8 @@
 //   highlight.inferred (a separate overlay, the element keeps its own `ev-*` evidence class); else `faded`.
 //   A merged EDGE with both a highlighted and an inferred member, and a COLLAPSED group whose leaves include both,
 //   also get `partial-inferred` (dashed highlight), so the inferred part of the path never reads as observed.
+// - A leaf whose hop resolves to nothing loaded (`SiteNode.unresolved`) gets `unresolved`, so an unknown next hop never
+//   reads like a resolved terminal.
 import type { ElementDefinition } from 'cytoscape';
 import { EVIDENCE_RANK, type SiteEvidence, type SiteFlow, type SiteGroup } from './site-flow';
 
@@ -84,7 +86,7 @@ export function buildSiteElements(
     elements.push({
       group: 'nodes',
       data: { id: n.id, label: n.label, kind: n.kind, role: 'leaf' satisfies SiteElementRole, ...(ch[0] ? { parent: ch[0] } : {}) },
-      classes: classes('leaf', `kind-${n.kind}`, status([n.id])),
+      classes: classes('leaf', `kind-${n.kind}`, n.unresolved ? 'unresolved' : '', status([n.id])),
     });
   }
 

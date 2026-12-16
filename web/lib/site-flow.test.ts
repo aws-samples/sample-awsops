@@ -966,3 +966,90 @@ describe('buildSiteFlow rules', () => {
     for (const list of [a.nodes, a.edges, a.groups]) expect(list.map((x) => x.id)).toEqual(list.map((x) => x.id).sort());
   });
 });
+
+describe('buildSiteFlow — unknown hops, routing policies and uncollected downstream are disclosed', () => {
+  const R = 'ap-northeast-2', A = '123456789012', V = 'vpc-a';
+  const albArn = (n: string) => `arn:aws:elasticloadbalancing:${R}:${A}:loadbalancer/app/${n}/1`;
+  const nlbArn = (n: string) => `arn:aws:elasticloadbalancing:${R}:${A}:loadbalancer/net/${n}/1`;
+  const tgArn = (n: string) => `arn:aws:elasticloadbalancing:${R}:${A}:targetgroup/${n}/1`;
+  const alb = (n: string) => ({ resource_id: n, arn: albArn(n), region: R, scheme: 'internet-facing', dns_name: `${n}-1.${R}.elb.amazonaws.com` });
+  const tg = (n: string, lb: string, type: string, ids: string[]) => ({ resource_id: tgArn(n), target_group_name: n, target_type: type,
+    region: R, vpc_id: V, load_balancer_arns: [lb],
+    target_health_descriptions: ids.map((id) => ({ Target: { Id: id, Port: 80 }, TargetHealth: { State: 'healthy' } })) });
+  const cf = (origins: Record<string, unknown>[], defaultOrigin: string, over: Record<string, unknown> = {}) => ({ resource_id: 'E1',
+    domain_name: 'd1.cloudfront.net', aliases: { Items: ['www.example.com'] }, origins, default_cache_behavior: { TargetOriginId: defaultOrigin }, ...over });
+  const run = (host: string, flow: FlowInput, path?: string) => buildSiteFlow({ host, ...(path ? { path } : {}), flow: buildFlowGraph(flow),
+    cloudfrontRows: (flow.cloudfront ?? []) as Record<string, unknown>[], bindings: [], traces: [], dbRefs: [] });
+
+  it('an NLB host reaches the ALB behind an `alb` target group and its targets', () => {
+    const f = run(`edge-nlb-1.elb.${R}.amazonaws.com`, { nlb: [{ resource_id: 'edge-nlb', arn: nlbArn('edge-nlb'), region: R,
+      scheme: 'internet-facing', dns_name: `edge-nlb-1.elb.${R}.amazonaws.com` }], alb: [alb('app-alb')],
+    tg: [tg('nlb-to-alb', nlbArn('edge-nlb'), 'alb', [albArn('app-alb')]), tg('app-tg', albArn('app-alb'), 'instance', ['i-1'])] });
+    expect(ids(f)).toContain(`alb:${albArn('app-alb')}`);
+    expect(ids(f).some((id) => id.startsWith(`target:${tgArn('app-tg')}`))).toBe(true);
+  });
+
+  it('a CNAME or record-chain host is an entry, not host_not_found', () => {
+    const a = alb('web-alb');
+    expect(run('www.example.com', { alb: [a], route53: [{ resource_id: 'Z1 www.example.com. CNAME ', name: 'www.example.com.',
+      type: 'CNAME', private_zone: false, records: [a.dns_name] }] }).gaps).not.toContain('host_not_found');
+    const chain = run('www.example.com', { cloudfront: [cf([], 'x', { aliases: { Items: ['app.example.com'] } })], route53: [
+      { resource_id: 'Z1 www.example.com. A ', name: 'www.example.com.', type: 'A', private_zone: false, alias_target: { DNSName: 'app.example.com.' } },
+      { resource_id: 'Z1 app.example.com. A ', name: 'app.example.com.', type: 'A', private_zone: false, alias_target: { DNSName: 'd1.cloudfront.net.' } }] });
+    expect(chain.gaps).not.toContain('host_not_found');
+    expect(ids(chain)).toContain('cf:E1');
+  });
+
+  it('an AWS origin outside the loaded inventory is marked unresolved with hop_unresolved; a third-party origin is not', () => {
+    const f = run('www.example.com', { cloudfront: [cf([{ Id: 'o', DomainName: `other-acct-alb-1.${R}.elb.amazonaws.com` }], 'o')] }, '/');
+    const origin = f.nodes.find((n) => n.kind === 'origin')!;
+    expect(origin.unresolved).toBe(true);
+    expect(f.gaps).toContain('hop_unresolved');
+    const partner = run('www.example.com', { cloudfront: [cf([{ Id: 'o', DomainName: 'cdn.partner.com' }], 'o')] }, '/');
+    expect(partner.nodes.find((n) => n.kind === 'origin')?.unresolved).toBe(true); // still drawn as unknown…
+    expect(partner.gaps).not.toContain('hop_unresolved'); // …but an external origin is not a missing AWS hop
+  });
+
+  it('a behavior targeting an origin group (or a missing Id) adds hop_unresolved and an unresolved stand-in', () => {
+    const f = run('www.example.com', { cloudfront: [cf([{ Id: 'primary', DomainName: alb('web-alb').dns_name }], 'failover-group')],
+      alb: [alb('web-alb')] }, '/');
+    expect(f.nodes.find((n) => n.id === 'cf:E1/oid:failover-group')).toMatchObject({ kind: 'origin', unresolved: true });
+    expect(f.gaps).toContain('hop_unresolved');
+  });
+
+  it('API Gateway backends that resolve to nothing add hop_unresolved', () => {
+    const f = run('www.example.com', { cloudfront: [cf([{ Id: 'api', DomainName: `abc123.execute-api.${R}.amazonaws.com` }], 'api')],
+      apigatewayv2_api: [{ resource_id: 'abc123', name: 'api', region: R }],
+      apigatewayv2_integration: [{ resource_id: 'i1', api_id: 'abc123', integration_type: 'HTTP_PROXY', connection_type: 'VPC_LINK',
+        integration_uri: `arn:aws:servicediscovery:${R}:${A}:service/srv-abc` }] }, '/');
+    expect(f.edges.some((e) => e.source === 'apigw:abc123' && e.target === 'apigw-backend:abc123:i1')).toBe(true);
+    expect(f.gaps).toContain('hop_unresolved');
+  });
+
+  it('routing-policy entry records (set identifier) add routing_policy_split', () => {
+    const p = alb('primary-alb'), s = alb('dr-alb');
+    const rec = (set: string, a: { dns_name: string }) => ({ resource_id: `Z1 www.example.com. A ${set}`, name: 'www.example.com.', type: 'A',
+      set_identifier: set, private_zone: false, alias_target: { DNSName: `dualstack.${a.dns_name}.` } });
+    const f = run('www.example.com', { alb: [p, s], route53: [rec('primary', p), rec('secondary', s)],
+      tg: [tg('p-tg', p.arn, 'instance', ['i-1']), tg('s-tg', s.arn, 'instance', ['i-2'])] }, '/');
+    expect(f.highlight!.nodes).toEqual(expect.arrayContaining([`alb:${p.arn}`, `alb:${s.arn}`]));
+    expect(f.gaps).toContain('routing_policy_split');
+    const simple = run('www.example.com', { alb: [p], route53: [{ ...rec('', p), set_identifier: null }] }, '/');
+    expect(simple.gaps).not.toContain('routing_policy_split');
+  });
+
+  it('a chain ending at ECS / EC2 / Lambda compute adds downstream_not_collected', () => {
+    const a = alb('web-alb');
+    const ecs = run(a.dns_name, { alb: [a], tg: [tg('ecs-tg', a.arn, 'ip', ['10.0.1.5'])],
+      ecsTask: [{ resource_id: 'arn:aws:ecs:ap-northeast-2:1:task/c/t1', region: R, task_group: 'service:orders', last_status: 'RUNNING',
+        cluster_arn: 'arn:aws:ecs:ap-northeast-2:1:cluster/c',
+        attachments: [{ Details: [{ Name: 'subnetId', Value: 'subnet-1' }, { Name: 'privateIPv4Address', Value: '10.0.1.5' }] }] }],
+      subnet: [{ resource_id: 'subnet-1', region: R, vpc_id: V }] });
+    expect(ecs.nodes.some((n) => n.kind === 'target' && n.label === 'orders')).toBe(true);
+    expect(ecs.gaps).toContain('downstream_not_collected');
+    const ec2 = run(a.dns_name, { alb: [a], tg: [tg('ec2-tg', a.arn, 'instance', ['i-1'])], ec2: [{ resource_id: 'i-1', name: 'web-1' }] });
+    expect(ec2.gaps).toContain('downstream_not_collected');
+    const unknownIp = run(a.dns_name, { alb: [a], tg: [tg('ip-tg', a.arn, 'ip', ['10.9.9.9'])] });
+    expect(unknownIp.gaps).not.toContain('downstream_not_collected'); // nothing resolved: no compute claim either way
+  });
+});
